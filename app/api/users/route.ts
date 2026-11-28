@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     const account = parseEmployeeAccount(await request.json().catch(() => null))
     if (!account) {
       return NextResponse.json(
-        { error: 'Invalid employee number, name, temporary password, role, or contact details.' },
+        { error: 'Enter a valid employee number, name, temporary password, role, and optional phone. Do not submit an email address.' },
         { status: 400 },
       )
     }
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       p_auth_email: authEmail,
       p_full_name: account.fullName,
       p_role: account.role,
-      p_email: account.contactEmail,
+      p_email: null,
       p_phone: account.contactPhone,
     })
     if (profileError) {

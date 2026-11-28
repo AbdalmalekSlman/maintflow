@@ -115,11 +115,12 @@ async function verifyFixtures() {
   await post('/api/users', input, 403, await login('89003', fixturePassword))
   await post('/api/users', { ...input, employee_number: '7698' }, 409, ownerCookie)
   await post('/api/users', { ...input, email: 'employee-89001@maintflow.invalid' }, 400, ownerCookie)
+  await post('/api/users', { ...input, email: 'contact@example.com' }, 400, ownerCookie)
   await post('/api/users', { ...input, phone: 'invalid' }, 400, ownerCookie)
 
   const bare = await (await post('/api/users', input, 200, ownerCookie)).json()
   const withContact = await (await post('/api/users', {
-    ...input, employee_number: '89002', role: 'admin', email: 'contact@example.com', phone: '+962 (79) 123-4567',
+    ...input, employee_number: '89002', role: 'admin', phone: '+962 (79) 123-4567',
   }, 200, ownerCookie)).json()
   await post('/api/users', input, 409, ownerCookie)
   const authRecord = await admin.auth.admin.getUserById(withContact.userId)
@@ -127,7 +128,7 @@ async function verifyFixtures() {
   assert.equal(authRecord.data.user.email, expectedAuthEmail('89002'))
   const stored = await admin.from('employee_contacts').select('user_id,email,phone').in('user_id', [bare.userId, withContact.userId])
   assert.ifError(stored.error)
-  assert.deepEqual(stored.data, [{ user_id: withContact.userId, email: 'contact@example.com', phone: '+962791234567' }])
+  assert.deepEqual(stored.data, [{ user_id: withContact.userId, email: null, phone: '+962791234567' }])
   await post('/api/users', { ...input, employee_number: '89004' }, 403, await login('89002', fixturePassword))
   await login('89001', 'Wrong-password-fixture!', 401)
   const employeeCookie = await login('89001', fixturePassword)

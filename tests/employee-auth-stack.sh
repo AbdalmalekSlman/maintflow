@@ -37,6 +37,8 @@ docker run --pull=never -d --name "$db" --label "$label" \
   -p 127.0.0.1:55450:9999 -p 127.0.0.1:55451:3000 -e POSTGRES_HOST_AUTH_METHOD=trust \
   docker.io/supabase/postgres@sha256:fc40c9f95c92abf57adb08db927007fdd20fbf8a6d48dbff966e6e4d81d01d52 >/dev/null
 wait_for docker exec "$db" pg_isready -h 127.0.0.1 -U postgres
+docker exec -i "$db" psql -h 127.0.0.1 -Xq -v ON_ERROR_STOP=1 -U postgres \
+  < deployment/pull/discard-auth-email.review.sql
 docker run --pull=never -d --name "$auth" --label "$label" --network "container:$db" \
   -e GOTRUE_JWT_SECRET -e GOTRUE_JWT_ADMIN_ROLES=service_role -e GOTRUE_JWT_AUD=authenticated \
   -e GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated \
@@ -45,7 +47,9 @@ docker run --pull=never -d --name "$auth" --label "$label" --network "container:
   -e GOTRUE_API_HOST=0.0.0.0 -e PORT=9999 -e API_EXTERNAL_URL=http://127.0.0.1:55452/auth/v1 \
   -e GOTRUE_SITE_URL=http://127.0.0.1:55453 -e GOTRUE_DISABLE_SIGNUP=true \
   -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=true \
-  supabase/gotrue:v2.198.0 >/dev/null
+  -e GOTRUE_HOOK_SEND_EMAIL_ENABLED=true \
+  -e GOTRUE_HOOK_SEND_EMAIL_URI=pg-functions://postgres/maintflow_auth/discard_auth_email \
+  docker.io/supabase/gotrue@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f >/dev/null
 wait_for curl -fsS http://127.0.0.1:55450/health
 for migration in supabase/migrations/20261121*.sql; do
   docker exec -i "$db" psql -Xq -1 -v ON_ERROR_STOP=1 -U postgres < "$migration"

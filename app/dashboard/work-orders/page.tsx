@@ -109,7 +109,7 @@ const canVerifyClose =
       }
     }
     setUserRole(activeRole)
-    setCurrentUserName(profile?.full_name || user.email || 'Current User')
+    setCurrentUserName(profile?.full_name || 'Current User')
 
     // 3. Build query based on role
     let query = supabase

@@ -13,8 +13,8 @@ function optionalContact(value: unknown): string | null | undefined {
 }
 
 export function parseEmployeeAccount(body: Record<string, unknown> | null) {
-  const { employee_number, email, phone, password, full_name, role } = body ?? {}
-  const contactEmail = optionalContact(email)
+  if (!body || Object.hasOwn(body, 'email')) return null
+  const { employee_number, phone, password, full_name, role } = body
   const rawPhone = optionalContact(phone)
   const contactPhone = typeof rawPhone === 'string' ? rawPhone.replace(/[ ()-]/g, '') : rawPhone
   if (
@@ -22,16 +22,11 @@ export function parseEmployeeAccount(body: Record<string, unknown> | null) {
     typeof password !== 'string' || password.length < 8 || password.length > 1024 ||
     typeof full_name !== 'string' || !full_name.trim() || full_name.trim().length > 200 ||
     typeof role !== 'string' || !roles.has(role) ||
-    contactEmail === undefined || (contactEmail !== null && (
-      contactEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail) ||
-      /\.(?:invalid|localhost|test|example)$/i.test(contactEmail)
-    )) ||
     contactPhone === undefined || (contactPhone !== null && !/^\+?[0-9]{7,15}$/.test(contactPhone))
   ) return null
 
   return {
     employeeNumber: employee_number,
-    contactEmail,
     contactPhone,
     password,
     fullName: full_name.trim(),

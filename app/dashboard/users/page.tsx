@@ -20,7 +20,6 @@ export default function UserManagementPage() {
   // New user form state
   const [employeeNumber, setEmployeeNumber] = useState('')
   const [fullName, setFullName] = useState('')
-  const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<PlantRole>('technician')
@@ -68,7 +67,6 @@ export default function UserManagementPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
   employee_number: employeeNumber.trim(),
-  email,
   phone,
   password,
   full_name: fullName,
@@ -83,7 +81,6 @@ const data = await res.json()
         alert('User successfully created and assigned!')
         setEmployeeNumber('')
         setFullName('')
-        setEmail('')
         setPhone('')
         setPassword('')
         setRole('technician')
@@ -238,18 +235,6 @@ const handleDeleteUser = async (target: UserProfile) => {
     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
   />
 </div>
-            <div>
-              <label htmlFor="employee-contact-email" className="block text-xs font-medium text-slate-600 mb-1">Contact email (optional)</label>
-              <input
-                id="employee-contact-email"
-                type="email"
-                maxLength={254}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="jane@plant.com"
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
             <div>
               <label htmlFor="employee-contact-phone" className="block text-xs font-medium text-slate-600 mb-1">Phone number (optional)</label>
               <input
