@@ -8,6 +8,8 @@ type ActionResult =
   | { success: true }
   | { success: false; error: string }
 
+type CreatedEquipment = { id: string; name: string; asset_tag: string | null; location: string | null }
+
 const EQUIPMENT_ROLES = [
   'admin',
   'superintendent',
@@ -22,7 +24,7 @@ const EQUIPMENT_STATUSES = [
 
 export async function createEquipment(
   formData: FormData
-): Promise<ActionResult> {
+): Promise<{ success: true; equipment: CreatedEquipment } | Extract<ActionResult, { success: false }>> {
   try {
     const { supabase } = await verifyUserRole([...EQUIPMENT_ROLES])
 
@@ -53,7 +55,7 @@ export async function createEquipment(
       }
     }
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('equipment')
       .insert({
         name,
@@ -61,17 +63,21 @@ export async function createEquipment(
         location,
         status,
       })
+      .select('id, name, asset_tag, location')
+      .single()
 
     if (error) {
       return {
         success: false,
-        error: `Failed to add equipment: ${error.message}`,
+        error: error.code === '23505'
+          ? 'This equipment already exists. Select the existing asset or use a different asset tag.'
+          : `Failed to add equipment: ${error.message}`,
       }
     }
 
     revalidatePath('/dashboard/equipment')
 
-    return { success: true }
+    return { success: true, equipment: data }
 
   } catch (error) {
     return {

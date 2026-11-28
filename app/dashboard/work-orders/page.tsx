@@ -1,10 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Permissions, PlantRole } from '@/lib/permissions'
-import { getWorkOrderAssignmentOptions } from '@/app/actions/workOrders'
+import { addWorkOrderTaskTitle, createWorkOrder, getWorkOrderAssignmentOptions } from '@/app/actions/workOrders'
+import { createEquipment } from '@/app/actions/equipment'
+import { assignmentLabel, TASK_TITLE_MAX_LENGTH, workOrderWriteError } from '@/lib/workOrderDispatch'
+import type { AssignmentPerson } from '@/lib/workOrderDispatch'
+import DispatchPicker from './DispatchPicker'
 type WorkOrderPriority =
   | 'low'
   | 'medium'
@@ -34,22 +38,22 @@ status: WorkOrderStatus
 interface EquipmentOption {
   id: string
   name: string
-}
-
-interface UserOption {
-  id: string
-  full_name: string
-  role: string
+  asset_tag: string | null
+  location: string | null
 }
 
 export default function WorkOrdersPage() {
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
   const [equipmentList, setEquipmentList] = useState<EquipmentOption[]>([])
-  const [usersList, setUsersList] = useState<UserOption[]>([])
+  const [teamLeaders, setTeamLeaders] = useState<AssignmentPerson[]>([])
+  const [technicians, setTechnicians] = useState<AssignmentPerson[]>([])
+  const [titles, setTitles] = useState<string[]>([])
+  const [catalogError, setCatalogError] = useState('')
+  const [pmTitle, setPmTitle] = useState('')
+  const [pmScheduleId, setPmScheduleId] = useState('')
   const [assignmentError, setAssignmentError] = useState('')
   const [loading, setLoading] = useState(true)
   const [userRole, setUserRole] = useState<PlantRole | null>(null)
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [currentUserName, setCurrentUserName] = useState<string>('')
 
   // Form state
@@ -60,6 +64,13 @@ export default function WorkOrdersPage() {
   const [teamLeaderId, setTeamLeaderId] = useState('')
   const [assignedTo, setAssignedTo] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const submitLock = useRef(false)
+  const [formError, setFormError] = useState('')
+  const [adding, setAdding] = useState<'title' | 'equipment' | null>(null)
+  const [newTitle, setNewTitle] = useState('')
+  const [asset, setAsset] = useState({ name: '', asset_tag: '', location: '' })
+  const [savingOption, setSavingOption] = useState(false)
+  const optionLock = useRef(false)
 
   const router = useRouter()
 
@@ -68,6 +79,26 @@ export default function WorkOrdersPage() {
   const isShiftTech = userRole === 'shift_technician'
 const canVerifyClose =
   userRole === 'admin' || userRole === 'superintendent' || userRole === 'team_leader'
+  const refreshAssignments = useCallback(async () => {
+    const result = await getWorkOrderAssignmentOptions()
+    setTeamLeaders(result.leaders ?? [])
+    setTechnicians(result.technicians ?? [])
+    setAssignmentError(result.error ?? '')
+    if (result.technicians) {
+      const available = result.technicians
+      setAssignedTo((selected) => available.some((person) => person.id === selected) ? selected : '')
+    }
+  }, [])
+
+  const refreshTitles = useCallback(async () => {
+    const { data, error } = await supabase.from('work_order_task_titles').select('title').order('title')
+    if (error) setCatalogError('Unable to load task titles. Refresh and try again.')
+    else {
+      setCatalogError('')
+      setTitles(data.map((item) => item.title))
+    }
+  }, [])
+
   const fetchData = useCallback(async (draft?: URLSearchParams) => {
     setLoading(true)
 
@@ -80,8 +111,6 @@ const canVerifyClose =
       setLoading(false)
       return
     }
-
-    setCurrentUserId(user.id)
 
     // 2. Fetch user profile to check role and display name
     const { data: profile } = await supabase
@@ -101,7 +130,10 @@ const canVerifyClose =
       if (error || !data) {
         alert('The preventive maintenance schedule could not be loaded.')
       } else {
-        setTitle(`PM: ${data.title}`)
+        const draftTitle = `PM: ${data.title}`
+        setPmTitle(draftTitle)
+        setPmScheduleId(pmSchedule)
+        setTitle(draftTitle)
         setDescription(data.description ||
           `Preventive maintenance (${data.frequency}) scheduled for ${data.next_due_date}`)
         setEquipmentId(data.equipment_id ?? '')
@@ -132,17 +164,15 @@ const canVerifyClose =
       setWorkOrders(woData)
     }
 
-    const { data: eqData } = await supabase.from('equipment').select('id, name')
+    const { data: eqData } = await supabase.from('equipment').select('id, name, asset_tag, location').order('name')
     if (eqData) setEquipmentList(eqData)
 
     if (activeRole && Permissions.canCreateWorkOrder(activeRole)) {
-      const result = await getWorkOrderAssignmentOptions()
-      setUsersList(result.options ?? [])
-      setAssignmentError(result.error ?? '')
+      await Promise.all([refreshAssignments(), refreshTitles()])
     }
 
     setLoading(false)
-    }, [])
+    }, [refreshAssignments, refreshTitles])
 
  useEffect(() => {
   const timer = window.setTimeout(() => {
@@ -152,57 +182,84 @@ const canVerifyClose =
   return () => window.clearTimeout(timer)
 }, [fetchData])
 
+  useEffect(() => {
+    if (!userRole || !Permissions.canCreateWorkOrder(userRole)) return
+    const refresh = () => { void refreshAssignments() }
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [userRole, refreshAssignments])
+
   
 
   const handleCreateWorkOrder = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitLock.current || adding) return
+    if (!title || !equipmentId || !teamLeaderId || (!isShiftTech && !assignedTo)) {
+      setFormError('Select a task title, target equipment, team leader, and technician.')
+      return
+    }
+    submitLock.current = true
     setSubmitting(true)
-
-    const trimmedTitle = title.trim()
-    if (!trimmedTitle) {
-      alert('Please enter a valid work order title.')
-      setSubmitting(false)
-      return
-    }
-
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      alert('You must be logged in to create a work order.')
-      setSubmitting(false)
-      return
-    }
-
-    const finalAssignedTo =
-      userRole === 'shift_technician' ? user.id : assignedTo || null
-
-    const { error } = await supabase.from('work_orders').insert([
-      {
-        title: trimmedTitle,
-        description: description.trim() || null,
-        priority,
-        equipment_id: equipmentId || null,
-        team_leader_id: teamLeaderId || null,
-        assigned_to: finalAssignedTo,
-        created_by: user.id,
-        status: 'assigned',
-      },
-    ])
-
-    if (error) {
-      alert('Error creating work order: ' + error.message)
-    } else {
+    setFormError('')
+    try {
+      const data = new FormData()
+      for (const [name, value] of Object.entries({
+        title, description, priority, equipment_id: equipmentId, team_leader_id: teamLeaderId,
+        assigned_to: assignedTo, pm_schedule_id: title === pmTitle ? pmScheduleId : '',
+      })) data.set(name, value)
+      const result = await createWorkOrder(data)
+      if (!result.success) {
+        setFormError(result.error)
+        await refreshAssignments()
+        return
+      }
       setTitle('')
+      setPmTitle('')
+      setPmScheduleId('')
       setDescription('')
       setPriority('medium')
       setEquipmentId('')
       setTeamLeaderId('')
-      setAssignedTo(isShiftTech && currentUserId ? currentUserId : '')
+      setAssignedTo('')
       await fetchData()
+    } catch {
+      setFormError('Unable to create the work order. Check the work order list before retrying.')
+    } finally {
+      submitLock.current = false
+      setSubmitting(false)
     }
-    setSubmitting(false)
+  }
+
+  const saveOption = async () => {
+    if (!adding || optionLock.current) return
+    optionLock.current = true
+    setSavingOption(true)
+    setFormError('')
+    try {
+      if (adding === 'title') {
+        if (!newTitle.trim()) return setFormError('Enter a task title.')
+        const result = await addWorkOrderTaskTitle(newTitle)
+        if (!result.title) { await refreshTitles(); return setFormError(result.error ?? 'Unable to save the task title.') }
+        setTitles((existing) => [...new Set([...existing, result.title])].sort())
+        setTitle(result.title)
+        setNewTitle('')
+      } else {
+        if (!asset.name.trim()) return setFormError('Enter an equipment name.')
+        const data = new FormData()
+        for (const [name, value] of Object.entries(asset)) data.set(name, value)
+        const result = await createEquipment(data)
+        if (!result.success) return setFormError(result.error)
+        setEquipmentList((existing) => [...existing.filter((item) => item.id !== result.equipment.id), result.equipment])
+        setEquipmentId(result.equipment.id)
+        setAsset({ name: '', asset_tag: '', location: '' })
+      }
+      setAdding(null)
+    } catch {
+      setFormError('Unable to save the option. Refresh and check the list before retrying.')
+    } finally {
+      optionLock.current = false
+      setSavingOption(false)
+    }
   }
 
   const updateStatus = async (
@@ -220,17 +277,14 @@ const canVerifyClose =
       .maybeSingle()
 
     if (error || !data) {
-      alert(error ? `Unable to update status: ${error.message}` :
+      alert(error ? `Unable to update status: ${workOrderWriteError(error)}` :
         'This work order changed or is no longer available. Review its current status before retrying.')
     }
 
     await fetchData()
   }
 
-  const teamLeaders = usersList.filter((u) => u.role === 'team_leader')
-  const technicians = usersList.filter(
-    (u) => u.role === 'technician' || u.role === 'shift_technician'
-  )
+  const titleOptions = [...new Set(pmTitle ? [pmTitle, ...titles] : titles)].map((item) => ({ value: item, label: item }))
 
   return (
     <div className="min-h-screen bg-slate-50 p-6">
@@ -255,17 +309,12 @@ const canVerifyClose =
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <h2 className="text-lg font-semibold text-slate-800 mb-4">Dispatch New Work Order</h2>
             {assignmentError && <p role="alert" className="mb-4 text-sm text-red-700">{assignmentError}</p>}
+            {catalogError && <p role="alert" className="mb-4 text-sm text-red-700">{catalogError}</p>}
+            {formError && <p role="alert" className="mb-4 text-sm text-red-700">{formError}</p>}
             <form onSubmit={handleCreateWorkOrder} className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Task Title</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Replace hydraulic seals on CNC Mill #1"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
+                <DispatchPicker label="Task Title" options={titleOptions} value={title} onSelect={setTitle}
+                  addLabel="+ Add New Task Title" onAdd={() => setAdding('title')} />
               </div>
 
               <div>
@@ -285,26 +334,18 @@ const canVerifyClose =
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Target Equipment</label>
-                <select
-                  value={equipmentId}
-                  onChange={(e) => setEquipmentId(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-                >
-                  <option value="">Select Equipment (Optional)</option>
-                  {equipmentList.map((eq) => (
-                    <option key={eq.id} value={eq.id}>
-                      {eq.name}
-                    </option>
-                  ))}
-                </select>
+                <DispatchPicker label="Target Equipment" options={equipmentList.map((item) => ({
+                  value: item.id, label: [item.name, item.asset_tag, item.location].filter(Boolean).join(' · '),
+                }))} value={equipmentId} onSelect={setEquipmentId}
+                  addLabel="+ Add New Equipment" onAdd={Permissions.canEditEquipment(userRole) ? () => setAdding('equipment') : undefined} />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="dispatch-team-leader" className="block text-xs font-medium text-slate-600 mb-1">
                   Assign Team Leader (Required)
                 </label>
                 <select
+                  id="dispatch-team-leader"
                   required
                   value={teamLeaderId}
                   onChange={(e) => setTeamLeaderId(e.target.value)}
@@ -313,18 +354,19 @@ const canVerifyClose =
                   <option value="">Select Team Leader</option>
                   {teamLeaders.map((tl) => (
                     <option key={tl.id} value={tl.id}>
-                      {tl.full_name}
+                      {assignmentLabel(tl)}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="dispatch-technician" className="block text-xs font-medium text-slate-600 mb-1">
                   Assign Technician (Required)
                 </label>
                 {isShiftTech ? (
                   <input
+                    id="dispatch-technician"
                     type="text"
                     value={currentUserName || 'Assigned to You'}
                     disabled
@@ -332,20 +374,49 @@ const canVerifyClose =
                   />
                 ) : (
                   <select
+                    id="dispatch-technician"
                     required
                     value={assignedTo}
+                    onFocus={() => void refreshAssignments()}
                     onChange={(e) => setAssignedTo(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     <option value="">Select Technician</option>
                     {technicians.map((tech) => (
                       <option key={tech.id} value={tech.id}>
-                        {tech.full_name}
+                        {assignmentLabel(tech)}
                       </option>
                     ))}
                   </select>
                 )}
               </div>
+
+              {adding && (
+                <fieldset disabled={savingOption} className="space-y-3 rounded-lg border border-slate-200 p-4 md:col-span-3">
+                  <legend className="px-1 text-sm font-medium text-slate-800">{adding === 'title' ? 'New Task Title' : 'New Equipment'}</legend>
+                  {adding === 'title' ? (
+                    <label className="block text-xs text-slate-700">Title
+                      <input value={newTitle} maxLength={TASK_TITLE_MAX_LENGTH} onChange={(e) => setNewTitle(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                    </label>
+                  ) : (
+                    <div className="grid gap-3 md:grid-cols-3">
+                      {([['name', 'Equipment name'], ['asset_tag', 'Asset tag (optional)'], ['location', 'Location (optional)']] as const).map(([key, label]) => (
+                        <label key={key} className="block text-xs text-slate-700">{label}
+                          <input value={asset[key]} onChange={(e) => setAsset({ ...asset, [key]: e.target.value })}
+                            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-3">
+                    <button type="button" onClick={() => void saveOption()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white">
+                      {savingOption ? 'Saving…' : adding === 'title' ? 'Save Task Title' : 'Save Equipment'}
+                    </button>
+                    <button type="button" onClick={() => { setAdding(null); setFormError('') }} className="px-2 text-sm text-slate-700">Cancel</button>
+                  </div>
+                </fieldset>
+              )}
 
               <div className="md:col-span-3">
                 <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -363,7 +434,7 @@ const canVerifyClose =
               <div className="md:col-span-3 flex justify-end">
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || adding !== null}
                   className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
                 >
                   {submitting ? 'Dispatching...' : 'Dispatch Work Order'}

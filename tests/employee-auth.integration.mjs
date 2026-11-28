@@ -4,6 +4,7 @@ import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
+import { verifyDispatch } from './work-order-dispatch.integration.mjs'
 
 // These endpoints and credentials are exclusively for the disposable stack.
 const supabaseUrl = 'http://127.0.0.1:55452'
@@ -30,6 +31,12 @@ const gateway = createServer(async (request, response) => {
     const url = new URL(request.url, supabaseUrl)
     const match = /^\/(auth|rest)\/v1(\/.*)?$/.exec(url.pathname)
     if (!match) { response.writeHead(404).end(); return }
+    if (request.headers.origin === appUrl) {
+      response.setHeader('Access-Control-Allow-Origin', appUrl)
+      response.setHeader('Access-Control-Allow-Headers', request.headers['access-control-request-headers'] || '*')
+      response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
+      if (request.method === 'OPTIONS') { response.writeHead(204).end(); return }
+    }
     const port = match[1] === 'auth' ? 55450 : 55451
     const body = []
     for await (const chunk of request) body.push(chunk)
@@ -41,6 +48,7 @@ const gateway = createServer(async (request, response) => {
     const forwarded = Object.fromEntries(upstream.headers)
     delete forwarded['content-length']
     delete forwarded['content-encoding']
+    delete forwarded['access-control-allow-origin']
     response.writeHead(upstream.status, forwarded)
     response.end(Buffer.from(await upstream.arrayBuffer()))
   } catch {
@@ -73,11 +81,11 @@ async function login(employeeNumber, password, status = 200) {
   return result.headers.getSetCookie().map((value) => value.split(';', 1)[0]).join('; ')
 }
 
-async function seedLegacy(number, email, role) {
+async function seedLegacy(number, email, role, name = 'Legacy fixture') {
   const { data, error } = await admin.auth.admin.createUser({ email, password: fixturePassword, email_confirm: true })
   assert.ifError(error)
   const { error: writeError } = await admin.from('users').insert({
-    id: data.user.id, email, role, employee_number: number, full_name: 'Legacy fixture',
+    id: data.user.id, email, role, employee_number: number, full_name: name,
   })
   assert.ifError(writeError)
   return data.user.id
@@ -186,12 +194,22 @@ try {
     await delay(1000)
   }
   if (process.argv[2] === 'before') {
-    await seedLegacy('7698', adminEmail, 'admin')
-    await seedLegacy('89003', 'legacy-tech@example.com', 'technician')
+    const legacyAdmin = await seedLegacy('7698', adminEmail, 'admin')
+    const legacyTech = await seedLegacy('89003', 'legacy-tech@example.com', 'technician')
     await login('7698', fixturePassword)
+    if (process.argv[3] === 'dispatch') {
+      const leader = await seedLegacy('89101', 'dispatch-leader@example.test', 'team_leader', 'Dispatch Leader')
+      const client = newClient(anon)
+      assert.ifError((await client.auth.signInWithPassword({ email: adminEmail, password: fixturePassword })).error)
+      const historical = await client.from('work_orders').insert({ title: ' Historical  loop test ',
+        assigned_to: legacyTech, team_leader_id: leader, created_by: legacyAdmin }).select('id').single()
+      assert.ifError(historical.error)
+      assert.ifError((await client.from('work_orders').update({ status: 'verified_closed' }).eq('id', historical.data.id)).error)
+    }
     console.log('Legacy administrator fixture signed in before the migration.')
   } else {
     await verifyFixtures()
+    if (process.argv[3] === 'dispatch') await verifyDispatch({ newClient, anon, seedLegacy, fixturePassword, adminEmail, appUrl, login })
   }
 } catch (error) {
   console.error(appLog)

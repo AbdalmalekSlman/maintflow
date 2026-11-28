@@ -21,6 +21,11 @@ case "${1:-start}" in
     docker exec -i "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261128141201_employee_contacts.sql
     docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
     exit ;;
+  migrate-dispatch)
+    test "$(docker inspect -f '{{index .Config.Labels "maintflow.fixture"}}' "$db")" = employee-auth
+    docker exec -i "$db" psql -Xq -1 -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261128162257_work_order_dispatch_options.sql
+    docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
+    exit ;;
   start) ;;
   *) exit 2 ;;
 esac
