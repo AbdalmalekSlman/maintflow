@@ -21,6 +21,7 @@ export default function UserManagementPage() {
   const [employeeNumber, setEmployeeNumber] = useState('')
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<PlantRole>('technician')
   const [submitting, setSubmitting] = useState(false)
@@ -68,6 +69,7 @@ export default function UserManagementPage() {
         body: JSON.stringify({
   employee_number: employeeNumber.trim(),
   email,
+  phone,
   password,
   full_name: fullName,
   role,
@@ -82,6 +84,7 @@ const data = await res.json()
         setEmployeeNumber('')
         setFullName('')
         setEmail('')
+        setPhone('')
         setPassword('')
         setRole('technician')
         fetchUsers()
@@ -236,13 +239,25 @@ const handleDeleteUser = async (target: UserProfile) => {
   />
 </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Email Address</label>
+              <label htmlFor="employee-contact-email" className="block text-xs font-medium text-slate-600 mb-1">Contact email (optional)</label>
               <input
+                id="employee-contact-email"
                 type="email"
-                required
+                maxLength={254}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="jane@plant.com"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+            <div>
+              <label htmlFor="employee-contact-phone" className="block text-xs font-medium text-slate-600 mb-1">Phone number (optional)</label>
+              <input
+                id="employee-contact-phone"
+                type="tel"
+                maxLength={32}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>

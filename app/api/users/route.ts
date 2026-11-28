@@ -1,90 +1,95 @@
-// app/api/users/route.ts
 import { NextResponse } from 'next/server'
-import { createClient as createAdminClient } from '@supabase/supabase-js'
 import { createClient } from '@/utils/supabase/server'
-
-const ROLES = ['admin','manager','superintendent','team_leader','technician','shift_technician','stock_keeper']
+import { createAdminClient } from '@/utils/supabase/admin'
+import { isTrustedRequestOrigin } from '@/utils/auth/request-origin'
+import { employeeAuthEmail, parseEmployeeAccount } from '@/utils/auth/employee-account'
 
 export async function POST(request: Request) {
-  // 1. Authenticate + authorize the caller
-  const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  const { data: me } = await supabase.from('users').select('role, must_change_password').eq('id', user.id).single()
-  if (me?.role !== 'admin' || me.must_change_password) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-
-  // 2. Validate input (reject bad roles instead of defaulting)
-  const body = await request.json().catch(() => null)
-  const { employee_number, email, password, full_name, role } = body ?? {}
-
-const validEmployeeNumber =
-  typeof employee_number === 'string' &&
-  /^[1-9][0-9]*$/.test(employee_number) &&
-  employee_number.length <= 20
-  if (!validEmployeeNumber || typeof email !== 'string' || !/^\S+@\S+\.\S+$/.test(email) ||
-      typeof password !== 'string' || password.length < 8 ||
-      typeof full_name !== 'string' || !full_name.trim() ||
-      !ROLES.includes(role)) {
-    return NextResponse.json({ error: 'Invalid name, email, password (min 8) or role' }, { status: 400 })
+  if (!isTrustedRequestOrigin(request)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!serviceKey) return NextResponse.json({ error: 'Server configuration error' }, { status: 500 })
-  const admin = createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey,
-    { auth: { persistSession: false, autoRefreshToken: false } })
+  try {
+    const supabase = await createClient()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const { data, error } = await admin.auth.admin.createUser({
-    email, password, email_confirm: true, user_metadata: { full_name },
-  })
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    const { data: me, error: roleError } = await supabase.from('users')
+      .select('role, must_change_password').eq('id', user.id).single()
+    if (roleError || me?.role !== 'admin' || me.must_change_password) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
-  // 3. Write to users (the table RLS actually reads)
-  const { error: pErr } = await admin.from('users')
-    .insert({
-  id: data.user.id,
-  employee_number,
-  email,
-  full_name: full_name.trim(),
-  role,
-  must_change_password: true,
-})
-  if (pErr) {
-  console.error('User profile creation failed', {
-    code: pErr.code,
-  })
+    const account = parseEmployeeAccount(await request.json().catch(() => null))
+    if (!account) {
+      return NextResponse.json(
+        { error: 'Invalid employee number, name, temporary password, role, or contact details.' },
+        { status: 400 },
+      )
+    }
 
-  // Attempt to remove the Auth account because its
-  // MaintFlow profile could not be created.
-  const { error: cleanupError } =
-    await admin.auth.admin.deleteUser(data.user.id)
+    const admin = createAdminClient()
+    const { data: existing, error: lookupError } = await admin.from('users')
+      .select('id').eq('employee_number', account.employeeNumber).maybeSingle()
+    if (lookupError) {
+      return NextResponse.json({ error: 'Unable to check employee number.' }, { status: 500 })
+    }
+    if (existing) {
+      return NextResponse.json({ error: 'Employee number already exists.' }, { status: 409 })
+    }
 
-  if (cleanupError) {
-    console.error('Auth account cleanup failed', {
-      userId: data.user.id,
-      error: cleanupError.message,
+    const authEmail = employeeAuthEmail(account.employeeNumber)
+    const { data, error } = await admin.auth.admin.createUser({
+      email: authEmail,
+      password: account.password,
+      email_confirm: true,
+      user_metadata: { full_name: account.fullName },
     })
+    if (error || !data.user) {
+      const duplicate = error?.code === 'email_exists' || error?.code === 'user_already_exists'
+      const status = duplicate ? 409 : error?.status === 422 ? 400 : 500
+      return NextResponse.json(
+        { error: duplicate ? 'Employee sign-in identity already exists.' : 'Unable to create the sign-in account.' },
+        { status },
+      )
+    }
 
-    // Report incomplete cleanup for Admin investigation.
-    return NextResponse.json(
-      {
-        error:
-          'User creation failed and automatic cleanup was unsuccessful. Contact the system administrator.',
-      },
-      { status: 500 }
-    )
+    const { error: profileError } = await admin.rpc('provision_employee_profile', {
+      p_actor_id: user.id,
+      p_user_id: data.user.id,
+      p_employee_number: account.employeeNumber,
+      p_auth_email: authEmail,
+      p_full_name: account.fullName,
+      p_role: account.role,
+      p_email: account.contactEmail,
+      p_phone: account.contactPhone,
+    })
+    if (profileError) {
+      // If the request outcome is uncertain, leave the identity for reconciliation.
+      // Deleting it could also delete a profile that was successfully committed.
+      const rolledBack = /^[0-9A-Z]{5}$/.test(profileError.code) || profileError.code === 'PGRST202'
+      if (!rolledBack) {
+        console.error('Employee provisioning outcome uncertain', { userId: data.user.id })
+        return NextResponse.json({ error: 'Account creation requires administrator review.' }, { status: 500 })
+      }
+
+      const { error: cleanupError } = await admin.auth.admin.deleteUser(data.user.id)
+      if (cleanupError) {
+        console.error('Employee provisioning cleanup failed', { userId: data.user.id })
+        return NextResponse.json({ error: 'Account creation requires administrator review.' }, { status: 500 })
+      }
+
+      const status = profileError.code === '23505' ? 409 : profileError.code === '42501' ? 403 : 500
+      return NextResponse.json(
+        { error: status === 409 ? 'Employee number already exists.' : 'Unable to create the employee profile.' },
+        { status },
+      )
+    }
+    return NextResponse.json({ success: true, userId: data.user.id })
+  } catch {
+    console.error('Employee provisioning failed unexpectedly')
+    return NextResponse.json({ error: 'Unable to create the employee account.' }, { status: 500 })
   }
-
-  return NextResponse.json(
-    {
-      error:
-        pErr.code === '23505'
-          ? 'Employee number or email already exists.'
-          : 'User profile creation failed. The new login account was removed.',
-    },
-    { status: pErr.code === '23505' ? 409 : 500 }
-  )
-}
-  return NextResponse.json({ success: true, userId: data.user.id })
 }
 
 
@@ -235,16 +240,7 @@ export async function DELETE(request: Request) {
       )
     }
 
-    const admin = createAdminClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      serviceKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-      }
-    )
+    const admin = createAdminClient()
 
     // 9. Delete Supabase Auth account
     // public.users is deleted through its existing
