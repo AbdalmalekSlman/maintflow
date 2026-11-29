@@ -28,7 +28,7 @@ case "${1:-start}" in
     exit ;;
   migrate-multi)
     test "$(docker inspect -f '{{index .Config.Labels "maintflow.fixture"}}' "$db")" = employee-auth
-    docker exec -i "$db" psql -Xq -1 -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261129205751_multi_technician_work_orders.sql
+    docker exec -i "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261129205751_multi_technician_work_orders.sql
     docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
     exit ;;
   start) ;;

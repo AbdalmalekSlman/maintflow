@@ -1,3 +1,6 @@
+begin;
+set local lock_timeout = '5s';
+
 -- Serialize the backfill with legacy writers. Leave assigned_to as the
 -- compatibility projection for the currently deployed application.
 lock table public.work_orders in share row exclusive mode;
@@ -353,3 +356,5 @@ BEGIN
     RETURN OLD;
 END;
 $function$;
+
+commit;
