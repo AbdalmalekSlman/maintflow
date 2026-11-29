@@ -1,7 +1,9 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { WorkOrderBadge } from './WorkOrderBadge'
 import { supabase } from '@/lib/supabase'
 import { Permissions, PlantRole } from '@/lib/permissions'
 import { addWorkOrderTaskTitle, createWorkOrder, getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames } from '@/app/actions/workOrders'
@@ -75,7 +77,6 @@ export default function WorkOrdersPage() {
   const [savingOption, setSavingOption] = useState(false)
   const optionLock = useRef(false)
 
-  const router = useRouter()
   const visibleOrders = technicianFilter
     ? workOrders.filter((order) => order.assignments.some(({ technician_id }) => technician_id === technicianFilter))
     : workOrders
@@ -295,26 +296,13 @@ const canVerifyClose =
   const titleOptions = [...new Set(pmTitle ? [pmTitle, ...titles] : titles)].map((item) => ({ value: item, label: item }))
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Work Orders Dispatch</h1>
-            <p className="text-sm text-slate-500">
-              Assign a mandatory Team Leader and technicians to plant maintenance tasks
-            </p>
-          </div>
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-          >
-            ← Back to Dashboard
-          </button>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title="Work Orders" description="Dispatch maintenance work, assign technicians, and track progress." />
 
         {/* Create Work Order Form */}
         {userRole && Permissions.canCreateWorkOrder(userRole) && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+          <div className="surface surface-pad">
             <h2 className="text-lg font-semibold text-slate-800 mb-4">Dispatch New Work Order</h2>
             {assignmentError && <p role="alert" className="mb-4 text-sm text-red-700">{assignmentError}</p>}
             {catalogError && <p role="alert" className="mb-4 text-sm text-red-700">{catalogError}</p>}
@@ -326,8 +314,8 @@ const canVerifyClose =
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Priority</label>
-                <select
+                <label htmlFor="work-orders-field-1" className="block text-xs font-medium text-slate-600 mb-1">Priority</label>
+                <select id="work-orders-field-1"
                   value={priority}
                   onChange={(e) =>
   setPriority(e.target.value as WorkOrderPriority)
@@ -408,10 +396,10 @@ const canVerifyClose =
               )}
 
               <div className="md:col-span-3">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="work-orders-field-2" className="block text-xs font-medium text-slate-600 mb-1">
                   Description & Instructions
                 </label>
-                <textarea
+                <textarea id="work-orders-field-2"
                   rows={2}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -424,7 +412,7 @@ const canVerifyClose =
                 <button
                   type="submit"
                   disabled={submitting || adding !== null}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
+                  className="ws-button ws-button-primary"
                 >
                   {submitting ? 'Dispatching...' : 'Dispatch Work Order'}
                 </button>
@@ -434,14 +422,14 @@ const canVerifyClose =
         )}
 
         {/* Work Orders List */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200">
+        <div className="surface overflow-hidden">
+          <div className="surface-pad border-b border-slate-200">
             <h2 className="font-semibold text-slate-800">Work Orders ({visibleOrders.length})</h2>
             {assignedNames.length > 0 && (
-              <label className="mt-2 block text-sm text-slate-700">
+              <label className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-700">
                 Filter by technician
                 <select value={technicianFilter} onChange={(event) => setTechnicianFilter(event.target.value)}
-                  className="ml-2 max-w-full rounded-lg border border-slate-300 px-2 py-1">
+                  className="max-w-full rounded-lg border border-slate-300 px-2 py-1">
                   <option value="">All technicians</option>
                   {assignedNames.map((person) => <option key={person.id} value={person.id}>{assignmentLabel(person)}</option>)}
                 </select>
@@ -450,9 +438,9 @@ const canVerifyClose =
             {listError && <p role="alert" className="mt-2 text-sm text-red-700">{listError}</p>}
           </div>
           {loading ? (
-            <div className="p-8 text-center text-slate-500">Loading work orders...</div>
+            <div className="ws-empty">Loading work orders...</div>
           ) : visibleOrders.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">
+            <div className="ws-empty">
               {technicianFilter ? 'No work orders match this technician.' : 'No work orders dispatched yet.'}
             </div>
           ) : (
@@ -460,27 +448,14 @@ const canVerifyClose =
               {visibleOrders.map((wo) => (
                 <div
                   key={wo.id}
-                  className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-slate-50 transition"
+                  className="surface-pad flex flex-col xl:flex-row xl:items-center justify-between gap-3 hover:bg-slate-50"
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <h3
-                        onClick={() => router.push(`/dashboard/work-orders/${wo.id}`)}
-                        className="font-semibold text-slate-900 hover:text-blue-600 cursor-pointer transition"
-                      >
-                        {wo.title}
+                  <div className="min-w-0 space-y-1 break-words">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="min-w-0 break-words font-semibold">
+                        <Link className="ws-link" href={`/dashboard/work-orders/${wo.id}`}>{wo.title}</Link>
                       </h3>
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-semibold uppercase ${
-                          wo.priority === 'urgent'
-                            ? 'bg-red-100 text-red-800'
-                            : wo.priority === 'high'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-blue-100 text-blue-800'
-                        }`}
-                      >
-                        {wo.priority}
-                      </span>
+                      <WorkOrderBadge kind="priority" value={wo.priority} />
                     </div>
                     <p className="text-sm text-slate-600">{wo.description || 'No description provided.'}</p>
                     <p className="text-xs text-slate-400">
@@ -499,26 +474,10 @@ const canVerifyClose =
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                        wo.status === 'verified_closed'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : wo.status === 'completed_pending_review'
-                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                          : wo.status === 'in_progress'
-                          ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                          : 'bg-slate-100 text-slate-700 border border-slate-200'
-                      }`}
-                    >
-                      {wo.status.replace(/_/g, ' ').toUpperCase()}
-                    </span>
-                    {isReadOnly ? (
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 capitalize">
-                        {wo.status.replace('_', ' ')}
-                      </span>
-                    ) : (
-                      <select
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <WorkOrderBadge kind="status" value={wo.status} />
+                    {!isReadOnly && (
+                      <select aria-label={`Status for ${wo.title}`}
   value={wo.status}
   disabled={
     (userRole === 'technician' ||
@@ -532,7 +491,7 @@ const canVerifyClose =
       e.target.value as WorkOrderStatus
     )
   }
-  className="px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+  className="max-w-full px-2.5 py-1 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
 >
   <option value="assigned">Assigned</option>
   <option value="in_progress">In Progress</option>

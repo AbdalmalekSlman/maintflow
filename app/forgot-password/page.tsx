@@ -53,8 +53,8 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-8 space-y-6">
+    <main className="auth-layout">
+      <div className="auth-panel space-y-6">
 
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
@@ -98,7 +98,7 @@ export default function ForgotPasswordPage() {
             </label>
 
             <input
-              id="employeeNumber"
+              id="employeeNumber" name="employeeNumber" spellCheck={false}
               type="text"
               inputMode="numeric"
               autoComplete="username"
@@ -120,7 +120,7 @@ export default function ForgotPasswordPage() {
             className="w-full rounded-lg bg-blue-600 px-5 py-3 text-white font-medium hover:bg-blue-700 disabled:opacity-50"
           >
             {loading
-              ? 'Submitting...'
+              ? 'Submitting…'
               : 'Send Reset Request'}
           </button>
         </form>
@@ -132,6 +132,6 @@ export default function ForgotPasswordPage() {
           ← Back to Login
         </Link>
       </div>
-    </div>
+    </main>
   )
 }

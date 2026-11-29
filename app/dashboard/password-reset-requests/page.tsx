@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useCurrentUser } from '@/lib/useCurrentUser'
@@ -200,26 +201,9 @@ setPasswordCopied(false)
   ).length
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-
-        <button
-          onClick={() => router.push('/dashboard')}
-          className="text-sm text-blue-700 hover:underline"
-        >
-          ← Back to Dashboard
-        </button>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              Password Reset Requests
-            </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Review employee password assistance requests.
-            </p>
-          </div>
-
+    <div>
+      <div className="module-stack">
+        <PageHeading title="Password Reset Requests" description="Review employee requests for password assistance." actions={
           <button
             onClick={() => {
               setLoading(true)
@@ -227,13 +211,13 @@ setPasswordCopied(false)
               void fetchRequests()
             }}
             disabled={loading || processingId !== null}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 bg-white disabled:opacity-50"
+            className="ws-button ws-button-secondary"
           >
             Refresh
           </button>
-        </div>
+        } />
 
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
+        <div className="surface p-5">
           <p className="text-sm text-slate-500">Pending Requests</p>
           <p className="text-3xl font-bold text-slate-900">
             {pendingCount}
@@ -296,7 +280,7 @@ setPasswordCopied(false)
       setError('Unable to copy password.')
     }
   }}
-  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white cursor-pointer hover:bg-blue-700 active:scale-95 transition-all duration-150"
+  className="ws-button ws-button-primary"
 >
   {passwordCopied ? '✓ Copied!' : 'Copy Password'}
 </button>
@@ -304,7 +288,7 @@ setPasswordCopied(false)
       <button
         type="button"
         onClick={() => setTemporaryCredentials(null)}
-        className="rounded-lg border border-amber-400 px-4 py-2 text-sm font-medium text-amber-950 cursor-pointer hover:bg-amber-100 active:scale-95 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600"
+        className="ws-button ws-button-secondary"
       >
         I&apos;ve Saved It – Close
       </button>
@@ -312,15 +296,15 @@ setPasswordCopied(false)
   </div>
 )}
 
-        <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+        <div className="surface table-scroll" role="region" aria-label="Password reset requests" tabIndex={0}>
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-100 text-slate-700">
               <tr>
-                <th className="px-4 py-3">Employee Number</th>
-                <th className="px-4 py-3">Requested</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Admin Note</th>
-                <th className="px-4 py-3">Actions</th>
+                <th scope="col" className="px-4 py-3">Employee Number</th>
+                <th scope="col" className="px-4 py-3">Requested</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Admin Note</th>
+                <th scope="col" className="px-4 py-3">Actions</th>
               </tr>
             </thead>
 

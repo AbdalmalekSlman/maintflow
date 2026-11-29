@@ -210,6 +210,7 @@ try {
   } else {
     await verifyFixtures()
     if (process.argv[3] === 'dispatch') await verifyDispatch({ newClient, anon, seedLegacy, fixturePassword, adminEmail, appUrl, login })
+    if (process.env.MAINTFLOW_AXE_SCRIPT) assert.doesNotMatch(appLog, /Next\.js encountered (?:the unstable value|uncached data)/)
   }
 } catch (error) {
   console.error(appLog)

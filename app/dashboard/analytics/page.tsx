@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -107,7 +108,7 @@ export default function AnalyticsPage() {
 
   if (checkingRole || !authorized) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-600">
+      <div className="min-h-72 flex items-center justify-center text-slate-600">
         Checking permissions...
       </div>
     )
@@ -115,7 +116,7 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-600">
+      <div className="min-h-72 flex items-center justify-center text-slate-600">
         Loading plant analytics...
       </div>
     )
@@ -132,24 +133,13 @@ export default function AnalyticsPage() {
       : 0
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Plant Performance Analytics</h1>
-            <p className="text-sm text-slate-500">Real-time KPIs, equipment uptime, and maintenance velocity</p>
-          </div>
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-          >
-            ← Back to Dashboard
-          </button>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title="Plant Performance Analytics" description="Track equipment uptime, work order completion, and inventory risk." />
 
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-2">
+          <div className="surface surface-pad space-y-2">
             <p className="text-xs font-semibold text-slate-400 uppercase">Equipment Uptime Rate</p>
             <div className="flex items-baseline justify-between">
               <span className="text-3xl font-extrabold text-slate-900">{equipmentUptimePct}%</span>
@@ -162,7 +152,7 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-2">
+          <div className="surface surface-pad space-y-2">
             <p className="text-xs font-semibold text-slate-400 uppercase">Work Order Completion</p>
             <div className="flex items-baseline justify-between">
               <span className="text-3xl font-extrabold text-slate-900">{workOrderCompletionRate}%</span>
@@ -175,7 +165,7 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-2">
+          <div className="surface surface-pad space-y-2">
             <p className="text-xs font-semibold text-slate-400 uppercase">Spare Parts Health</p>
             <div className="flex items-baseline justify-between">
               <span className={`text-3xl font-extrabold ${metrics.lowStockParts > 0 ? 'text-amber-600' : 'text-slate-900'}`}>
@@ -193,7 +183,7 @@ export default function AnalyticsPage() {
 
         {/* Detailed Breakdown Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div className="surface surface-pad space-y-4">
             <h2 className="text-lg font-semibold text-slate-800">Work Order Distribution</h2>
             <div className="space-y-3 text-sm">
               <div className="flex justify-between items-center p-3 bg-slate-50 rounded-lg">
@@ -211,7 +201,7 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div className="surface surface-pad space-y-4">
             <h2 className="text-lg font-semibold text-slate-800">Asset Health Status</h2>
             <div className="space-y-3 text-sm">
               <div className="flex justify-between items-center p-3 bg-slate-50 rounded-lg">

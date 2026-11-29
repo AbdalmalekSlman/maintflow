@@ -19,6 +19,7 @@
 
 # production
 /build
+/.agents/skills/
 /.git-backup-local/
 /supabase/.temp/
 

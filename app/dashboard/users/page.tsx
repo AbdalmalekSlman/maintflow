@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -185,32 +186,21 @@ const handleDeleteUser = async (target: UserProfile) => {
   }
 
   if (authLoading || !userRole || !Permissions.canViewUsers(userRole)) {
-    return <div className="min-h-screen flex items-center justify-center text-slate-500">Loading…</div>
+    return <div className="min-h-72 flex items-center justify-center text-slate-500">Loading…</div>
   }
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">User & Role Management</h1>
-            <p className="text-sm text-slate-500">Provision plant personnel across all operational hierarchy levels</p>
-          </div>
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-          >
-            ← Back to Dashboard
-          </button>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title="User Management" description="View personnel and manage access according to your role." />
 
         {/* Add New User Form */}
         {userRole && Permissions.canManageUsers(userRole) && (
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+        <div className="surface surface-pad">
           <h2 className="text-lg font-semibold text-slate-800 mb-4">Add New Team Member</h2>
           <form onSubmit={handleCreateUser} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 items-end">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
-              <input
+              <label htmlFor="users-field-1" className="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
+              <input id="users-field-1"
                 type="text"
                 required
                 value={fullName}
@@ -220,10 +210,10 @@ const handleDeleteUser = async (target: UserProfile) => {
               />
             </div>
             <div>
-  <label className="block text-xs font-medium text-slate-600 mb-1">
+  <label htmlFor="users-field-2" className="block text-xs font-medium text-slate-600 mb-1">
     Employee Number
   </label>
-  <input
+  <input id="users-field-2"
     type="text"
     inputMode="numeric"
     pattern="[1-9][0-9]*"
@@ -247,8 +237,8 @@ const handleDeleteUser = async (target: UserProfile) => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Temporary Password</label>
-              <input
+              <label htmlFor="users-field-3" className="block text-xs font-medium text-slate-600 mb-1">Temporary Password</label>
+              <input id="users-field-3"
                 type="password"
                 required
                 minLength={8}
@@ -259,8 +249,8 @@ const handleDeleteUser = async (target: UserProfile) => {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Role</label>
-              <select
+              <label htmlFor="users-field-4" className="block text-xs font-medium text-slate-600 mb-1">Role</label>
+              <select id="users-field-4"
                 value={role}
                 onChange={(e) => setRole(e.target.value as PlantRole)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -278,7 +268,7 @@ const handleDeleteUser = async (target: UserProfile) => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
+                className="ws-button ws-button-primary"
               >
                 {submitting ? 'Creating...' : '+ Create User'}
               </button>
@@ -287,23 +277,23 @@ const handleDeleteUser = async (target: UserProfile) => {
         </div>
         )}
         {/* Users Table */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="surface overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200">
             <h2 className="font-semibold text-slate-800">Registered Plant Users ({users.length})</h2>
           </div>
           {loading ? (
-            <div className="p-8 text-center text-slate-500">Loading users...</div>
+            <div className="ws-empty">Loading users...</div>
           ) : users.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">No registered users found in the database.</div>
+            <div className="ws-empty">No registered users found in the database.</div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="table-scroll" role="region" aria-label="Personnel" tabIndex={0}>
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="px-6 py-3 font-medium">Full Name</th>
-                    <th className="px-6 py-3 font-medium">User ID</th>
-                    <th className="px-6 py-3 font-medium">Assigned Role</th>
-                    <th className="px-6 py-3 font-medium text-right">Actions</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Full Name</th>
+                    <th scope="col" className="px-6 py-3 font-medium">User ID</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Assigned Role</th>
+                    <th scope="col" className="px-6 py-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-700">
@@ -328,6 +318,7 @@ const handleDeleteUser = async (target: UserProfile) => {
 {Permissions.canManageUsers(userRole) && u.id !== currentUserId ? (
   <div className="flex items-center justify-end gap-2">
     <select
+      aria-label={`Role for ${u.full_name}`}
       value={u.role || 'technician'}
       disabled={
         updatingId === u.id ||

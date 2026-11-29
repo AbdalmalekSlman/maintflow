@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -378,33 +379,18 @@ export default function PreventiveMaintenancePage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-6xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Preventive Maintenance (PM)</h1>
-            <p className="text-sm text-slate-500">Scheduled inspections, recurring maintenance plans, and compliance tracking</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
-              Overdue: {overdueCount}
-            </span>
-            <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-              Due ≤ 7d: {upcomingCount}
-            </span>
-            <button
-              onClick={() => router.push('/dashboard')}
-              className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-            >
-              ← Back to Dashboard
-            </button>
-          </div>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title="Preventive Maintenance" description="Review scheduled work, upcoming inspections, and overdue maintenance."
+          actions={<>
+            <span className="ws-state" data-tone="red">Overdue: {overdueCount}</span>
+            <span className="ws-state" data-tone="amber">Due within 7 days: {upcomingCount}</span>
+          </>} />
 
         {/* Feedback Banner */}
         {actionMessage && (
           <div
+            role={actionMessage.type === 'error' ? 'alert' : 'status'}
             className={`px-4 py-3 rounded-xl border text-sm font-medium ${
               actionMessage.type === 'error'
                 ? 'bg-red-50 text-red-700 border-red-200'
@@ -417,12 +403,12 @@ export default function PreventiveMaintenancePage() {
 
         {/* Create PM Form - Visible only to Admin, Superintendent, and Team Leader */}
         {userRole && Permissions.canManagePM(userRole) && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+          <div className="surface surface-pad">
             <h2 className="text-lg font-semibold text-slate-800 mb-4">Schedule Preventive Maintenance</h2>
             <form onSubmit={handleCreatePM} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Task Title</label>
-                <input
+                <label htmlFor="pm-field-1" className="block text-xs font-medium text-slate-600 mb-1">Task Title</label>
+                <input id="pm-field-1"
                   type="text"
                   required
                   value={title}
@@ -433,8 +419,8 @@ export default function PreventiveMaintenancePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Target Equipment</label>
-                <select
+                <label htmlFor="pm-field-2" className="block text-xs font-medium text-slate-600 mb-1">Target Equipment</label>
+                <select id="pm-field-2"
                   required
                   value={equipmentId}
                   onChange={(e) => setEquipmentId(e.target.value)}
@@ -450,8 +436,8 @@ export default function PreventiveMaintenancePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Frequency</label>
-                <select
+                <label htmlFor="pm-field-3" className="block text-xs font-medium text-slate-600 mb-1">Frequency</label>
+                <select id="pm-field-3"
                   value={frequency}
                   disabled={submitting}
                   onChange={(e) => setFrequency(e.target.value as PMFrequency)}
@@ -466,8 +452,8 @@ export default function PreventiveMaintenancePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Next Due Date</label>
-                <input
+                <label htmlFor="pm-field-4" className="block text-xs font-medium text-slate-600 mb-1">Next Due Date</label>
+                <input id="pm-field-4"
                   type="date"
                   required
                   value={nextDueDate}
@@ -477,8 +463,8 @@ export default function PreventiveMaintenancePage() {
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">Checklist / Instructions</label>
-                <input
+                <label htmlFor="pm-field-5" className="block text-xs font-medium text-slate-600 mb-1">Checklist / Instructions</label>
+                <input id="pm-field-5"
                   type="text"
                   required
                   value={description}
@@ -492,7 +478,7 @@ export default function PreventiveMaintenancePage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
+                  className="ws-button ws-button-primary"
                 >
                   {submitting ? 'Saving...' : '+ Add PM Schedule'}
                 </button>
@@ -502,26 +488,26 @@ export default function PreventiveMaintenancePage() {
         )}
 
         {/* PM Schedules List */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="surface overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200">
             <h2 className="font-semibold text-slate-800">Active & Scheduled Maintenance ({schedules.length})</h2>
           </div>
 
           {loading ? (
-            <div className="p-8 text-center text-slate-500">Loading PM schedules...</div>
+            <div className="ws-empty">Loading PM schedules...</div>
           ) : schedules.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">No preventive maintenance schedules found.</div>
+            <div className="ws-empty">No preventive maintenance schedules found.</div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="table-scroll" role="region" aria-label="Preventive maintenance schedules" tabIndex={0}>
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="px-6 py-3 font-medium">Task</th>
-                    <th className="px-6 py-3 font-medium">Equipment</th>
-                    <th className="px-6 py-3 font-medium">Frequency</th>
-                    <th className="px-6 py-3 font-medium">Due Date</th>
-                    <th className="px-6 py-3 font-medium">Status</th>
-                    <th className="px-6 py-3 font-medium text-right">Actions</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Task</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Equipment</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Frequency</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Due Date</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-6 py-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-700">
@@ -583,12 +569,12 @@ export default function PreventiveMaintenancePage() {
                                 {pm.next_due_date}
                               </span>
                               {urgency === 'overdue' && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-800 border border-red-200">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200">
                                   Overdue
                                 </span>
                               )}
                               {urgency === 'upcoming' && (
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200">
                                   Due Soon
                                 </span>
                               )}

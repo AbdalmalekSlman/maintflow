@@ -1,6 +1,21 @@
 @import "tailwindcss";
 
 :root {
+  --ws-bg: #f3f6fa;
+  --ws-text: #18263a;
+  --ws-muted: #50627a;
+  --ws-subtle: #eef3f8;
+  --ws-line: #d8e1ec;
+  --ws-line-control: #8b9bb1;
+  --ws-panel: #fff;
+  --ws-navy: #14243b;
+  --ws-navy-active: #25435d;
+  --ws-navy-text: #cad7e7;
+  --ws-accent: #58d6c4;
+  --ws-blue: #204e9d;
+  --ws-blue-hover: #173e81;
+  --ws-focus: #235fbc;
+  --ws-radius: .75rem;
   --background: #ffffff;
   --foreground: #171717;
 }
@@ -22,5 +37,35 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+.auth-layout {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--ws-bg);
+  color: var(--ws-text);
+  color-scheme: light;
+}
+.auth-panel {
+  width: min(100%, 27rem);
+  padding: clamp(1.25rem, 4vw, 2.25rem);
+  border: 1px solid var(--ws-line);
+  border-top: 4px solid var(--ws-blue);
+  border-radius: var(--ws-radius);
+  background: var(--ws-panel);
+}
+.auth-panel h1 { letter-spacing: -.035em; }
+.auth-panel :where(input, button) { min-height: 44px; }
+.auth-panel :where(input) { border-color: var(--ws-line-control); }
+.auth-panel :where(button[type="submit"]) { background-color: var(--ws-blue); }
+.auth-panel :where(button[type="submit"]:not(:disabled):hover) { background-color: var(--ws-blue-hover); }
+.auth-panel :where(input, button, a):focus-visible {
+  outline: 2px solid var(--ws-focus);
+  outline-offset: 3px;
+}
+@media (pointer: coarse) {
+  .auth-panel :where(input) { font-size: 1rem; }
 }

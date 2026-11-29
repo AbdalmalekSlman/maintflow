@@ -1,6 +1,6 @@
 'use client'
+import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Permissions, PlantRole } from '@/lib/permissions'
 import { addInventoryItem } from '@/app/actions/inventory'
@@ -22,7 +22,6 @@ export default function InventoryPage() {
   const [submitting, setSubmitting] = useState(false)
   
   
-  const router = useRouter()
   const [userRole, setUserRole] = useState<PlantRole | null>(null)
   const isReadOnly = userRole === 'manager' || userRole === 'technician' || userRole === 'shift_technician';
   const fetchInventory = useCallback(async () => {
@@ -111,29 +110,18 @@ const handleQuickRestock = async (
 
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Spare Parts Inventory</h1>
-            <p className="text-sm text-slate-500">Track stock levels, reorder thresholds, and restock quantities</p>
-          </div>
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-          >
-            ← Back to Dashboard
-          </button>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title="Spare Parts Inventory" description="Track stock levels, reorder thresholds, and restock quantities." />
 
         {/* Add Spare Part Form */}
         {userRole && Permissions.canManageInventory(userRole) && (
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+        <div className="surface surface-pad">
           <h2 className="text-lg font-semibold text-slate-800 mb-4">Add New Spare Part</h2>
           <form onSubmit={handleAddPart} className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Part Name</label>
-              <input
+              <label htmlFor="inventory-field-1" className="block text-xs font-medium text-slate-600 mb-1">Part Name</label>
+              <input id="inventory-field-1"
                 type="text"
                 required
                 value={partName}
@@ -143,8 +131,8 @@ const handleQuickRestock = async (
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Part Number (SKU)</label>
-              <input
+              <label htmlFor="inventory-field-2" className="block text-xs font-medium text-slate-600 mb-1">Part Number (SKU)</label>
+              <input id="inventory-field-2"
                 type="text"
                 required
                 value={partNumber}
@@ -154,8 +142,8 @@ const handleQuickRestock = async (
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Initial Stock Qty</label>
-              <input
+              <label htmlFor="inventory-field-3" className="block text-xs font-medium text-slate-600 mb-1">Initial Stock Qty</label>
+              <input id="inventory-field-3"
                 type="number"
                 min="0"
                 required
@@ -165,8 +153,8 @@ const handleQuickRestock = async (
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Min Reorder Alert</label>
-              <input
+              <label htmlFor="inventory-field-4" className="block text-xs font-medium text-slate-600 mb-1">Min Reorder Alert</label>
+              <input id="inventory-field-4"
                 type="number"
                 min="0"
                 required
@@ -179,7 +167,7 @@ const handleQuickRestock = async (
               <button
                 type="submit"
                 disabled={submitting}
-                className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
+                className="ws-button ws-button-primary"
               >
                 {submitting ? 'Saving...' : '+ Add Spare Part'}
               </button>
@@ -188,24 +176,24 @@ const handleQuickRestock = async (
         </div>
         )}
         {/* Inventory List Table */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="surface overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200">
             <h2 className="font-semibold text-slate-800">Stock Catalog ({items.length})</h2>
           </div>
           {loading ? (
-            <div className="p-8 text-center text-slate-500">Loading inventory...</div>
+            <div className="ws-empty">Loading inventory...</div>
           ) : items.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">No spare parts logged yet. Add your first part above!</div>
+            <div className="ws-empty">No spare parts logged yet. Add your first part above!</div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="table-scroll" role="region" aria-label="Spare parts" tabIndex={0}>
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="px-6 py-3 font-medium">Part Name</th>
-                    <th className="px-6 py-3 font-medium">Part Number</th>
-                    <th className="px-6 py-3 font-medium">In Stock</th>
-                    <th className="px-6 py-3 font-medium">Status</th>
-                    {!isReadOnly && (<th className="px-6 py-3 font-medium text-right">Quick Restock</th>)}
+                    <th scope="col" className="px-6 py-3 font-medium">Part Name</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Part Number</th>
+                    <th scope="col" className="px-6 py-3 font-medium">In Stock</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Status</th>
+                    {!isReadOnly && (<th scope="col" className="px-6 py-3 font-medium text-right">Quick Restock</th>)}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-700">

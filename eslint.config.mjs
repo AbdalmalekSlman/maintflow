@@ -11,6 +11,7 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    ".agents/skills/**",
     ".git-backup-local/**",
     "next-env.d.ts",
   ]),

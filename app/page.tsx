@@ -52,8 +52,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-8 space-y-6">
+    <main className="auth-layout">
+      <div className="auth-panel space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
             MaintFlow CMMS
@@ -81,7 +81,7 @@ export default function LoginPage() {
               Employee Number
             </label>
             <input
-              id="employeeNumber"
+              id="employeeNumber" name="employeeNumber" spellCheck={false}
               type="text"
               inputMode="numeric"
               autoComplete="username"
@@ -103,7 +103,7 @@ export default function LoginPage() {
               Password
             </label>
             <input
-              id="password"
+              id="password" name="password"
               type="password"
               autoComplete="current-password"
               required
@@ -119,7 +119,7 @@ export default function LoginPage() {
             disabled={loading}
             className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
           >
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? 'Signing in…' : 'Sign In'}
           </button>
         </form>
         <div className="text-center">
@@ -131,6 +131,6 @@ export default function LoginPage() {
   </Link>
 </div>
       </div>
-    </div>
+    </main>
   )
 }

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const activeStatuses = ['assigned', 'in_progress']
@@ -234,8 +236,139 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     assert.equal(await page.getByRole('heading', { name: 'Shift self dispatch' }).count(), 0)
     await delay(50)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+    const screenshotDirectory = process.env.MAINTFLOW_SCREENSHOTS
+    if (screenshotDirectory) {
+      await mkdir(screenshotDirectory, { recursive: true })
+      for (const [width, height, size] of [[1440, 1000, 'desktop'], [820, 1100, 'tablet'], [390, 844, 'mobile']]) {
+        await page.setViewportSize({ width, height })
+        for (const [route, titleText, filename] of [
+          ['/dashboard', 'Work Orders', 'dashboard'],
+          ['/dashboard/work-orders', 'Browser instrument calibration fixture', 'work-orders'],
+          ['/dashboard/equipment', 'Browser fixture transmitter', 'equipment'],
+        ]) {
+          await page.goto(appUrl + route)
+          await page.getByText(titleText, { exact: true }).filter({ visible: true }).first().waitFor()
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true,
+            `${route} should fit the ${size} viewport`)
+          await page.screenshot({
+            path: join(screenshotDirectory, `${filename}-${size}.png`),
+            animations: 'disabled',
+            style: 'nextjs-portal { display: none }',
+          })
+        }
+      }
+    }
+    if (process.env.MAINTFLOW_AXE_SCRIPT) {
+      await verifyWorkspaceNavigation({ browser, page, appUrl, login, fixturePassword, screenshotDirectory, workOrderId: created[0].id })
+    }
     console.log('Passed desktop and mobile browser dispatch, searchable options, inline creation, auto-selection, duplicate-click protection, and reassignment.')
   } finally {
     await browser.close()
   }
+}
+
+async function verifyWorkspaceNavigation({ browser, page, appUrl, login, fixturePassword, screenshotDirectory, workOrderId }) {
+  const cases = [
+    ['7698', true, true, true], ['89102', true, true, false], ['89103', true, true, false],
+    ['89101', true, false, false], ['89106', false, false, false], ['89105', false, false, false],
+    ['89104', false, false, false],
+  ]
+  for (const [employee, analytics, users, resets] of cases) {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+    try {
+      const cookie = await login(employee, fixturePassword)
+      await context.addCookies(cookie.split('; ').map((item) => {
+        const equals = item.indexOf('=')
+        return { url: appUrl, name: item.slice(0, equals), value: item.slice(equals + 1) }
+      }))
+      const rolePage = await context.newPage()
+      await rolePage.goto(appUrl + '/dashboard')
+      const nav = rolePage.getByRole('navigation', { name: 'Main navigation' })
+      await nav.getByRole('link', { name: 'Inventory', exact: true }).waitFor()
+      for (const [label, expected] of [['Analytics', analytics], ['User Management', users], ['Password Reset Requests', resets]]) {
+        assert.equal(await nav.getByRole('link', { name: label, exact: true }).count(), Number(expected), `${employee}: ${label}`)
+      }
+    } finally {
+      await context.close()
+    }
+  }
+
+  const lockedContext = await browser.newContext()
+  try {
+    const cookie = await login('89002', fixturePassword)
+    await lockedContext.addCookies(cookie.split('; ').map((item) => {
+      const equals = item.indexOf('=')
+      return { url: appUrl, name: item.slice(0, equals), value: item.slice(equals + 1) }
+    }))
+    const locked = await lockedContext.newPage()
+    await locked.goto(appUrl + '/dashboard/work-orders')
+    await locked.getByRole('heading', { name: 'My Account', exact: true }).waitFor()
+    assert.match(locked.url(), /passwordChange=required/)
+    assert.equal(await locked.getByRole('navigation', { name: 'Main navigation' }).count(), 0)
+  } finally {
+    await lockedContext.close()
+  }
+
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(appUrl + '/dashboard/work-orders')
+  const desktopNav = page.getByRole('navigation', { name: 'Main navigation' })
+  await desktopNav.getByRole('link', { name: 'Equipment', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await desktopNav.getByRole('link', { name: 'Equipment', exact: true }).press('Enter')
+  await page.getByRole('heading', { name: 'Equipment Registry' }).waitFor()
+  assert.equal(await desktopNav.getByRole('link', { name: 'Equipment', exact: true }).getAttribute('aria-current'), 'page')
+  assert.equal(await page.getByRole('button', { name: 'Expand sidebar' }).getAttribute('aria-expanded'), 'false')
+  await page.getByRole('button', { name: 'Expand sidebar' }).click()
+
+  const routes = [
+    ['dashboard', 'Dashboard'], ['dashboard/work-orders', 'Work Orders'], ['dashboard/equipment', 'Equipment Registry'],
+    ['dashboard/inventory', 'Spare Parts Inventory'], ['dashboard/preventive-maintenance', 'Preventive Maintenance'],
+    ['dashboard/users', 'User Management'], ['dashboard/analytics', 'Plant Performance Analytics'],
+    ['dashboard/account', 'My Account'], ['dashboard/password-reset-requests', 'Password Reset Requests'],
+    [`dashboard/work-orders/${workOrderId}`, 'Browser instrument calibration fixture'],
+  ]
+  const accessibilityFindings = []
+  async function audit(label) {
+    await page.addScriptTag({ path: process.env.MAINTFLOW_AXE_SCRIPT })
+    const results = await page.evaluate(async () => window.axe.run({ exclude: [['nextjs-portal']] }, {
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
+    }))
+    accessibilityFindings.push(...results.violations.map(({ id, nodes }) =>
+      `${label} ${id} ${nodes.map(({ target }) => target.join(' ')).join(', ')}`))
+  }
+
+  for (const [path, title] of routes) {
+    await page.goto(`${appUrl}/${path}`)
+    await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor()
+    await audit(path)
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(appUrl + '/dashboard/work-orders')
+  const menuButton = page.getByRole('button', { name: 'Open navigation' })
+  await menuButton.press('Enter')
+  const drawer = page.getByRole('dialog', { name: 'MaintFlow navigation' })
+  await drawer.waitFor()
+  assert.equal(await drawer.getByRole('link', { name: 'Work Orders', exact: true }).getAttribute('aria-current'), 'page')
+  if (screenshotDirectory) {
+    await page.screenshot({
+      path: join(screenshotDirectory, 'navigation-mobile.png'),
+      animations: 'disabled',
+      style: 'nextjs-portal { display: none }',
+    })
+  }
+  await audit('mobile navigation')
+  await page.keyboard.press('Escape')
+  await drawer.waitFor({ state: 'hidden' })
+  assert.equal(await menuButton.evaluate((button) => document.activeElement === button), true)
+  await menuButton.click()
+  await drawer.getByRole('link', { name: 'Inventory', exact: true }).click()
+  await page.getByRole('heading', { name: 'Spare Parts Inventory' }).waitFor()
+  await drawer.waitFor({ state: 'hidden' })
+  assert.deepEqual(accessibilityFindings, [], accessibilityFindings.join('\n'))
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('heading', { name: 'MaintFlow CMMS' }).waitFor()
+  await page.goto(appUrl + '/dashboard/work-orders')
+  await page.getByRole('heading', { name: 'MaintFlow CMMS' }).waitFor()
+  console.log('Passed navigation for seven roles, direct module links, sidebar persistence, keyboard drawer controls, and axe checks.')
 }

@@ -1,5 +1,8 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
+import Link from 'next/link'
+import { WorkOrderBadge } from '../work-orders/WorkOrderBadge'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -277,29 +280,18 @@ useEffect(() => {
   : Permissions.canEditEquipment(userRole)
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Equipment Registry</h1>
-            <p className="text-sm text-slate-500">Manage plant assets and track operational status</p>
-          </div>
-          <button
-            onClick={() => router.push('/dashboard')}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-          >
-            ← Back to Dashboard
-          </button>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title="Equipment Registry" description="Register plant assets and review operational status and maintenance history." />
 
         {/* Add Equipment Form */}
         {canEdit && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+          <div className="surface surface-pad">
             <h2 className="text-lg font-semibold text-slate-800 mb-4">Register New Equipment</h2>
             <form onSubmit={handleAddEquipment} className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Equipment Name</label>
-                <input
+                <label htmlFor="equipment-field-1" className="block text-xs font-medium text-slate-600 mb-1">Equipment Name</label>
+                <input id="equipment-field-1"
                   type="text"
                   required
                   value={name}
@@ -309,8 +301,8 @@ useEffect(() => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Asset Tag</label>
-                <input
+                <label htmlFor="equipment-field-2" className="block text-xs font-medium text-slate-600 mb-1">Asset Tag</label>
+                <input id="equipment-field-2"
                   type="text"
                   required
                   value={serialNumber}
@@ -320,8 +312,8 @@ useEffect(() => {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Location</label>
-                <input
+                <label htmlFor="equipment-field-3" className="block text-xs font-medium text-slate-600 mb-1">Location</label>
+                <input id="equipment-field-3"
                   type="text"
                   required
                   value={location}
@@ -334,7 +326,7 @@ useEffect(() => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 shadow-sm"
+                  className="ws-button ws-button-primary"
                 >
                   {submitting ? 'Registering...' : 'Register Equipment'}
                 </button>
@@ -344,24 +336,24 @@ useEffect(() => {
         )}
 
         {/* Equipment List Table */}
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="surface overflow-hidden">
           <div className="px-6 py-4 border-b border-slate-200">
             <h2 className="font-semibold text-slate-800">Registered Assets ({equipment.length})</h2>
           </div>
           {loading ? (
-            <div className="p-8 text-center text-slate-500">Loading equipment...</div>
+            <div className="ws-empty">Loading equipment...</div>
           ) : equipment.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">No equipment registered yet. Add your first asset above!</div>
+            <div className="ws-empty">No equipment registered yet. Add your first asset above!</div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="table-scroll" role="region" aria-label="Equipment register" tabIndex={0}>
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="px-6 py-3 font-medium">Name</th>
-                    <th className="px-6 py-3 font-medium">Asset Tag</th>
-                    <th className="px-6 py-3 font-medium">Location</th>
-                    <th className="px-6 py-3 font-medium">Status</th>
-                    <th className="px-6 py-3 font-medium text-right">Actions</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Name</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Asset Tag</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Location</th>
+                    <th scope="col" className="px-6 py-3 font-medium">Status</th>
+                    <th scope="col" className="px-6 py-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-700">
@@ -374,6 +366,7 @@ useEffect(() => {
                         <td className="px-6 py-4 font-medium text-slate-900">
                           {isEditing ? (
                             <input
+                              aria-label="Equipment name"
                               type="text"
                               value={editName}
                               disabled={savingEdit}
@@ -388,6 +381,7 @@ useEffect(() => {
                         <td className="px-6 py-4 font-mono text-xs text-slate-600">
                           {isEditing ? (
                             <input
+                              aria-label="Asset tag"
                               type="text"
                               value={editAssetTag}
                               disabled={savingEdit}
@@ -402,6 +396,7 @@ useEffect(() => {
                         <td className="px-6 py-4">
                           {isEditing ? (
                             <input
+                              aria-label="Location"
                               type="text"
                               value={editLocation}
                               disabled={savingEdit}
@@ -416,6 +411,7 @@ useEffect(() => {
                         <td className="px-6 py-4">
                           {isEditing ? (
                             <select
+                              aria-label="Equipment status"
                               value={editStatus}
                               disabled={savingEdit}
                               onChange={(e) => setEditStatus(normalizeEquipmentStatus(e.target.value))}
@@ -494,7 +490,7 @@ useEffect(() => {
 
         {/* Linked Maintenance History Panel */}
         {selectedHistoryAsset && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
+          <div className="surface surface-pad space-y-4">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <h2 className="text-lg font-semibold text-slate-800">
@@ -536,19 +532,11 @@ useEffect(() => {
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={() => router.push(`/dashboard/work-orders/${wo.id}`)}
-                          className="text-sm font-semibold text-blue-600 hover:underline text-left"
-                        >
+                        <Link href={`/dashboard/work-orders/${wo.id}`} className="ws-link text-sm font-semibold">
                           {wo.title}
-                        </button>
-                        <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-slate-100 text-slate-700">
-                          {wo.status.replaceAll('_', ' ').toUpperCase()}
-                        </span>
-                        <span className="px-2 py-0.5 text-[11px] font-medium rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                          {wo.priority.toUpperCase()}
-                        </span>
+                        </Link>
+                        <WorkOrderBadge kind="status" value={wo.status} />
+                        <WorkOrderBadge kind="priority" value={wo.priority} />
                       </div>
 
                       <p className="text-xs text-slate-500">
@@ -565,13 +553,6 @@ useEffect(() => {
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => router.push(`/dashboard/work-orders/${wo.id}`)}
-                      className="self-start sm:self-center px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-300 hover:bg-slate-50 rounded-lg whitespace-nowrap"
-                    >
-                      Open WO →
-                    </button>
                   </div>
                 ))}
               </div>

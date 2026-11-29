@@ -1,7 +1,10 @@
 'use client'
 
+import { PageHeading } from '../../_components/PageHeading'
 import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { WorkOrderBadge } from '../WorkOrderBadge'
 import { supabase } from '@/lib/supabase'
 import { PlantRole } from '@/lib/permissions'
 import { getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames, updateWorkOrderAssignment } from '@/app/actions/workOrders'
@@ -279,14 +282,14 @@ const handleLogPart = async (e: React.FormEvent) => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center text-slate-600">
+      <div className="min-h-72 flex items-center justify-center text-slate-600">
         Loading work order...
       </div>
     )
   }
 if (notFound) {
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+    <div className="min-h-72 flex items-center justify-center">
       <div className="max-w-md w-full bg-white p-8 rounded-xl border border-slate-200 shadow-sm text-center space-y-4">
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
           404 • Not Found
@@ -295,55 +298,27 @@ if (notFound) {
         <p className="text-sm text-slate-600">
           This work order does not exist or is not assigned to your account.
         </p>
-        <button
-          type="button"
-          onClick={() => router.push('/dashboard/work-orders')}
-          className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition"
-        >
-          ← Back to Work Orders
-        </button>
+        <Link href="/dashboard/work-orders" className="ws-button ws-button-secondary">Work Orders</Link>
       </div>
     </div>
   )
 }
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">{workOrder?.title}</h1>
-            <p className="text-sm text-slate-500">
-              Work Order ID: <span className="font-mono">{workOrderId}</span>
-            </p>
-          </div>
-          <button
-            onClick={() => router.push('/dashboard/work-orders')}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition"
-          >
-            ← Back to Work Orders
-          </button>
-        </div>
+    <div>
+      <div className="module-stack">
+        <PageHeading title={workOrder?.title}
+          description={<>Work order ID <span className="font-mono text-xs">{workOrderId}</span></>} />
 
         {/* Overview Card */}
-        <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 border-b border-slate-100 pb-4">
+        <div className="surface surface-pad space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 border-b border-slate-100 pb-4">
             <div>
               <span className="text-xs text-slate-400 block uppercase font-semibold">Status</span>
-              <span
-                className={`inline-flex mt-1 px-3 py-1 rounded-full text-xs font-semibold border uppercase ${
-                  isClosed
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                    : 'bg-blue-50 text-blue-700 border-blue-200'
-                }`}
-              >
-                {workOrder?.status?.replace(/_/g, ' ')}
-              </span>
+              <div className="mt-1"><WorkOrderBadge kind="status" value={workOrder?.status} /></div>
             </div>
             <div>
               <span className="text-xs text-slate-400 block uppercase font-semibold">Priority</span>
-              <span className="inline-flex mt-1 px-3 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-800 uppercase">
-                {workOrder?.priority}
-              </span>
+              <div className="mt-1"><WorkOrderBadge kind="priority" value={workOrder?.priority} /></div>
             </div>
             <div>
               <span className="text-xs text-slate-400 block uppercase font-semibold">Team Leader</span>
@@ -443,10 +418,10 @@ if (notFound) {
               className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end"
             >
               <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="order-field-1" className="block text-xs font-medium text-slate-600 mb-1">
                   Select Spare Part
                 </label>
-                <select
+                <select id="order-field-1"
   required
   disabled={isEditingLocked || submittingPart}
   value={selectedPartId}
@@ -464,11 +439,13 @@ if (notFound) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
+                <label htmlFor="used-part-quantity" className="block text-xs font-medium text-slate-600 mb-1">
                   Quantity Used
                 </label>
                 <div className="flex gap-2">
                   <input
+  id="used-part-quantity"
+  name="quantity"
   type="number"
   min="1"
   step="1"
@@ -482,7 +459,7 @@ if (notFound) {
                   <button
                     type="submit"
                     disabled={isEditingLocked || submittingPart}
-                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-sm"
+                    className="ws-button ws-button-primary"
                   >
                     {submittingPart ? 'Logging...' : 'Log Part'}
                   </button>
@@ -537,6 +514,8 @@ if (notFound) {
             </div>
 
             <textarea
+              aria-label="Outcome and completion notes"
+              name="outcome-notes"
               rows={3}
               disabled={isEditingLocked || savingOutcome}
               value={outcomeNotes}
@@ -549,7 +528,7 @@ if (notFound) {
   type="button"
   disabled={isEditingLocked || savingOutcome}
   onClick={handleSaveOutcome}
-  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+  className="ws-button ws-button-primary"
 >
   {isClosed
   ? 'Verified Closed'

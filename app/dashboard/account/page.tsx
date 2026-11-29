@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeading } from '../_components/PageHeading'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -145,20 +146,9 @@ export default function MyAccountPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 p-6">
-      <div className="max-w-2xl mx-auto space-y-6">
-        {!profile?.must_change_password && (
-  <a
-    href="/dashboard"
-    className="inline-flex items-center text-sm font-medium text-blue-700 cursor-pointer hover:text-blue-900 hover:underline"
-  >
-    ← Back to Dashboard
-  </a>
-)}
-
-        <h1 className="text-2xl font-bold text-slate-900">
-          My Account
-        </h1>
+    <div>
+      <div className="module-stack module-narrow">
+        <PageHeading title="My Account" description="Review your profile or change your password." />
 {profile?.must_change_password && (
   <div
     role="alert"
@@ -174,7 +164,7 @@ export default function MyAccountPage() {
     </p>
   </div>
 )}
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-3">
+        <section className="surface p-6 space-y-3">
           <h2 className="text-lg font-semibold text-slate-900">
             Account Information
           </h2>
@@ -220,7 +210,7 @@ export default function MyAccountPage() {
           )}
         </section>
 
-        <section className="bg-white border border-slate-200 rounded-xl p-6">
+        <section className="surface p-6">
           <h2 className="text-lg font-semibold text-slate-900 mb-4">
             Change Password
           </h2>
@@ -309,7 +299,7 @@ export default function MyAccountPage() {
             <button
               type="submit"
               disabled={saving || !profile}
-              className="rounded-lg bg-blue-600 px-5 py-3 text-white font-medium hover:bg-blue-700 disabled:opacity-50"
+              className="ws-button ws-button-primary"
             >
               {saving ? 'Changing Password...' : 'Change Password'}
             </button>
