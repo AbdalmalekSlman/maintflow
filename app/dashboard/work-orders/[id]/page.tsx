@@ -4,9 +4,10 @@ import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { PlantRole } from '@/lib/permissions'
-import { getWorkOrderAssignmentOptions, updateWorkOrderAssignment } from '@/app/actions/workOrders'
-import { assignmentLabel } from '@/lib/workOrderDispatch'
-import type { AssignmentPerson } from '@/lib/workOrderDispatch'
+import { getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames, updateWorkOrderAssignment } from '@/app/actions/workOrders'
+import { assignedTechnicianLabel, workOrderWriteError } from '@/lib/workOrderDispatch'
+import type { AssignmentPerson, WorkOrderTechnician } from '@/lib/workOrderDispatch'
+import TechnicianPicker from '../TechnicianPicker'
 
 interface WorkOrder {
   id: string
@@ -26,11 +27,8 @@ interface WorkOrder {
     full_name: string
   } | null
 
-  assignee?: {
-    full_name: string
-  } | null
   team_leader_id: string | null
-  assigned_to: string | null
+  assignments: WorkOrderTechnician[]
 }
 
 interface InventoryPart {
@@ -59,7 +57,9 @@ export default function WorkOrderDetailPage({ params }: { params: Promise<{ id: 
   const [loading, setLoading] = useState(true)
   const [submittingPart, setSubmittingPart] = useState(false)
   const [savingOutcome, setSavingOutcome] = useState(false)
-  const [assignment, setAssignment] = useState<string | null>(null)
+  const [assignment, setAssignment] = useState<string[] | null>(null)
+  const [assignedNames, setAssignedNames] = useState<AssignmentPerson[]>([])
+  const [namesError, setNamesError] = useState('')
   const [availableTechnicians, setAvailableTechnicians] = useState<AssignmentPerson[]>([])
   const [assignmentError, setAssignmentError] = useState('')
   const [assignmentBusy, setAssignmentBusy] = useState(false)
@@ -81,6 +81,9 @@ const isEditingLocked = isClosed || isPendingReview
     userRole === 'admin' || userRole === 'superintendent' || userRole === 'team_leader'
 const selectedPart = inventoryList.find((p) => p.id === selectedPartId)
 const equipment = workOrder?.equipment
+  const assignedIds = workOrder?.assignments.map(({ technician_id }) => technician_id) ?? []
+  const assignmentChanged = assignment !== null
+    && (assignment.length !== assignedIds.length || assignment.some((id) => !assignedIds.includes(id)))
   const loadAssignment = async () => {
     const result = await getWorkOrderAssignmentOptions(workOrderId)
     setAvailableTechnicians(result.technicians ?? [])
@@ -93,7 +96,7 @@ const equipment = workOrder?.equipment
     setAssignmentBusy(true)
     setAssignmentError('')
     try {
-      const result = await updateWorkOrderAssignment(workOrderId, workOrder.assigned_to, assignment || null)
+      const result = await updateWorkOrderAssignment(workOrderId, assignedIds, assignment)
       if (!result.success) {
         setAssignmentError(result.error)
         await loadAssignment()
@@ -132,7 +135,7 @@ const equipment = workOrder?.equipment
     const { data: woData, error: woError } = await supabase
   .from('work_orders')
   .select(
-    'id, title, description, priority, status, outcome_notes, team_leader_id, assigned_to, equipment:equipment_id(name, asset_tag, location), team_leader:team_leader_id(full_name), assignee:assigned_to(full_name)'
+    'id, title, description, priority, status, outcome_notes, team_leader_id, equipment:equipment_id(name, asset_tag, location), team_leader:team_leader_id(full_name), assignments:work_order_technicians(technician_id)'
   )
   .eq('id', workOrderId)
   .single()
@@ -145,6 +148,13 @@ if (woError || !woData) {
 }
     setNotFound(false)
     setWorkOrder(woData)
+    setNamesError('')
+    try {
+      setAssignedNames(await getWorkOrderTechnicianNames([workOrderId]))
+    } catch {
+      setAssignedNames([])
+      setNamesError('Unable to load technician names. Refresh and try again.')
+    }
     setOutcomeNotes(woData.outcome_notes || '')
 
     const { data: partsData } = await supabase
@@ -253,7 +263,7 @@ const handleLogPart = async (e: React.FormEvent) => {
     if (error || !data) {
   alert(
     error
-      ? `Error saving notes: ${error.message}`
+      ? workOrderWriteError(error)
       : 'Work Order was not updated. Please refresh and try again.'
   )
   await fetchWorkOrderDetails()
@@ -342,38 +352,33 @@ if (notFound) {
               </span>
             </div>
             <div>
-              <span className="text-xs text-slate-400 block uppercase font-semibold">Technician</span>
+              <span className="text-xs text-slate-400 block uppercase font-semibold">Assigned Technicians</span>
               <span className="text-sm font-medium text-slate-800 mt-1 block">
-                {workOrder?.assignee?.full_name || (workOrder?.assigned_to ? 'Assigned' : 'Unassigned')}
+                {assignedIds.map((id) => assignedTechnicianLabel(id, assignedNames)).join(', ') || 'Unassigned'}
               </span>
             </div>
           </div>
 
+          {namesError && <p role="alert" className="text-sm text-red-700">{namesError}</p>}
           {workOrder && canApproveClose && !isEditingLocked && (
             <div className="space-y-2">
               {assignmentError && <p role="alert" className="text-sm text-red-700">{assignmentError}</p>}
               {assignment === null ? (
                 <button type="button" className="text-sm font-medium text-blue-700" onClick={() => {
-                  setAssignment(workOrder.assigned_to ?? '')
+                  setAssignment(assignedIds)
                   setAssignmentError('')
                   void loadAssignment()
-                }}>Change technician assignment</button>
+                }}>Change assigned technicians</button>
               ) : (
                 <div className="flex flex-wrap items-end gap-3">
-                  <div className="min-w-48 flex-1 text-xs font-medium text-slate-600">
-                    <label htmlFor="work-order-technician">Technician</label>
-                    <select id="work-order-technician" value={assignment} onChange={(event) => setAssignment(event.target.value)}
-                      className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                      <option value="">Unassigned</option>
-                      {workOrder.assigned_to && !availableTechnicians.some((person) => person.id === workOrder.assigned_to) && (
-                        <option value={workOrder.assigned_to}>{workOrder.assignee?.full_name ?? 'Current technician'} (current)</option>
-                      )}
-                      {availableTechnicians.map((person) => (
-                        <option key={person.id} value={person.id}>{assignmentLabel(person)}</option>
-                      ))}
-                    </select>
+                  <div className="w-full">
+                    <TechnicianPicker
+                      people={[...availableTechnicians, ...assignedNames.filter((person) =>
+                        assignment.includes(person.id) && !availableTechnicians.some((option) => option.id === person.id))]}
+                      selected={assignment} onChange={setAssignment} disabled={assignmentBusy}
+                      onFocus={() => void loadAssignment()} />
                   </div>
-                  <button type="button" disabled={assignmentBusy || assignment === (workOrder.assigned_to ?? '')}
+                  <button type="button" disabled={assignmentBusy || !assignmentChanged}
                     onClick={() => void saveAssignment()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">
                     {assignmentBusy ? 'Saving…' : 'Save assignment'}
                   </button>

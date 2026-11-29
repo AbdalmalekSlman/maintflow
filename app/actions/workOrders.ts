@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { verifyUserRole } from '@/utils/supabase/auth-guard'
 import { createAdminClient } from '@/utils/supabase/admin'
 import type { PlantRole } from '@/lib/permissions'
-import { ACTIVE_WORK_ORDER_STATUSES, normalizeTaskTitle, TASK_TITLE_MAX_LENGTH, workOrderWriteError } from '@/lib/workOrderDispatch'
+import { normalizeTaskTitle, TASK_TITLE_MAX_LENGTH, workOrderWriteError } from '@/lib/workOrderDispatch'
 import type { AssignmentPerson } from '@/lib/workOrderDispatch'
 
 const DISPATCH_ROLES: PlantRole[] = ['admin', 'superintendent', 'team_leader', 'shift_technician']
@@ -12,11 +12,26 @@ const PRIORITIES = ['low','medium','high','urgent']
 const STATUSES = ['assigned','in_progress','completed_pending_review','verified_closed']
 type Result = { success: true } | { success: false; error: string }
 
+export async function getWorkOrderTechnicianNames(orderIds: string[]) {
+  const { supabase } = await verifyUserRole(['admin', 'superintendent', 'team_leader', 'technician', 'shift_technician', 'manager', 'stock_keeper'])
+  if (!orderIds.length) return []
+  const { data, error } = await supabase.from('work_order_technicians')
+    .select('technician_id').in('work_order_id', orderIds)
+  if (error) throw new Error('Unable to load assigned technician names.')
+  const ids = [...new Set(data.map((assignment) => assignment.technician_id as string))]
+  if (!ids.length) return []
+  const names = await createAdminClient().from('users')
+    .select('id, full_name, employee_number, role').in('id', ids)
+    .overrideTypes<AssignmentPerson[], { merge: false }>()
+  if (names.error) throw new Error('Unable to load assigned technician names.')
+  return names.data
+}
+
 export async function getWorkOrderAssignmentOptions(orderId?: string) {
   try {
     const { role, supabase } = await verifyUserRole(DISPATCH_ROLES)
     const current = orderId
-      ? await supabase.from('work_orders').select('id, assigned_to').eq('id', orderId).single()
+      ? await supabase.from('work_orders').select('id').eq('id', orderId).single()
       : null
     if (current?.error) return { error: 'Unable to load the current assignment.' }
     const assignmentRoles = role === 'shift_technician'
@@ -24,18 +39,18 @@ export async function getWorkOrderAssignmentOptions(orderId?: string) {
       : ['admin', 'team_leader', 'technician', 'stock_keeper']
     const { data, error } = await createAdminClient()
       .from('users')
-      .select('id, full_name, employee_number, role, active_orders:work_orders!work_orders_assigned_to_fkey(id)')
+      .select('id, full_name, employee_number, role, assignments:work_order_technicians(work_order_id)')
       .in('role', assignmentRoles)
-      .in('active_orders.status', ACTIVE_WORK_ORDER_STATUSES)
+      .eq('assignments.active', true)
       .order('full_name')
-      .overrideTypes<(AssignmentPerson & { active_orders: { id: string }[] })[], { merge: false }>()
+      .overrideTypes<(AssignmentPerson & { assignments: { work_order_id: string }[] })[], { merge: false }>()
 
     if (error) throw error
     const leaders: AssignmentPerson[] = []
     const technicians: AssignmentPerson[] = []
-    for (const { active_orders, ...person } of data ?? []) {
+    for (const { assignments, ...person } of data ?? []) {
       if (person.role === 'admin' || person.role === 'team_leader') leaders.push(person)
-      else if (active_orders.every((workOrder) => workOrder.id === current?.data?.id) || person.id === current?.data?.assigned_to) {
+      else if (assignments.every((assignment) => assignment.work_order_id === current?.data?.id)) {
         technicians.push(person)
       }
     }
@@ -65,7 +80,9 @@ export async function createWorkOrder(formData: FormData): Promise<Result> {
     const priority = String(formData.get('priority') ?? 'medium')
     const equipmentId = String(formData.get('equipment_id') ?? '')
     const leaderId = String(formData.get('team_leader_id') ?? '')
-    const assigneeId = role === 'shift_technician' ? user.id : String(formData.get('assigned_to') ?? '')
+    const selected = formData.getAll('technician_ids').map(String)
+    const legacy = String(formData.get('assigned_to') ?? '')
+    const technicianIds = role === 'shift_technician' ? [user.id] : selected.length ? selected : legacy ? [legacy] : []
     if (!title) return { success: false, error: 'Select a task title.' }
     const scheduleId = String(formData.get('pm_schedule_id') ?? '')
     if (scheduleId) {
@@ -79,16 +96,16 @@ export async function createWorkOrder(formData: FormData): Promise<Result> {
       if (catalog.error || !catalog.data) return { success: false, error: 'Select a saved task title.' }
     }
     if (!equipmentId) return { success: false, error: 'Select target equipment.' }
-    if (!leaderId || !assigneeId) return { success: false, error: 'Select a team leader and technician.' }
+    if (!leaderId || !technicianIds.length) return { success: false, error: 'Select a team leader and technician.' }
     if (!PRIORITIES.includes(priority)) return { success: false, error: 'Invalid priority.' }
 
-    const { error } = await supabase.from('work_orders').insert({
-      title,
-      description: String(formData.get('description') ?? '').trim() || null,
-      equipment_id: equipmentId,
-      team_leader_id: leaderId,
-      assigned_to: assigneeId,
-      priority, status: 'assigned', created_by: user.id,
+    const { error } = await supabase.rpc('create_work_order_with_technicians', {
+      p_title: title,
+      p_description: String(formData.get('description') ?? '').trim() || null,
+      p_equipment_id: equipmentId,
+      p_team_leader_id: leaderId,
+      p_priority: priority,
+      p_technician_ids: technicianIds,
     })
     if (error) return { success: false, error: workOrderWriteError(error) }
     revalidatePath('/dashboard/work-orders')
@@ -98,15 +115,13 @@ export async function createWorkOrder(formData: FormData): Promise<Result> {
   }
 }
 
-export async function updateWorkOrderAssignment(id: string, previousAssignee: string | null, assignee: string | null): Promise<Result> {
+export async function updateWorkOrderAssignment(id: string, previousIds: string[], technicianIds: string[]): Promise<Result> {
   try {
     const { supabase } = await verifyUserRole(['admin', 'superintendent', 'team_leader'])
-    let update = supabase.from('work_orders').update({ assigned_to: assignee }).eq('id', id)
-      .in('status', ACTIVE_WORK_ORDER_STATUSES)
-    update = previousAssignee === null ? update.is('assigned_to', null) : update.eq('assigned_to', previousAssignee)
-    const { data, error } = await update.select('id').maybeSingle()
+    const { error } = await supabase.rpc('set_work_order_technicians', {
+      p_order_id: id, p_previous_ids: previousIds, p_technician_ids: technicianIds,
+    })
     if (error) return { success: false, error: workOrderWriteError(error) }
-    if (!data) return { success: false, error: 'This work order changed or is no longer active. Refresh and try again.' }
     revalidatePath('/dashboard/work-orders')
     return { success: true }
   } catch (error) {
@@ -119,7 +134,7 @@ export async function updateWorkOrderStatus(id: string, status: string): Promise
     const { supabase } = await verifyUserRole(['admin','superintendent','team_leader','technician','shift_technician'])
     if (!STATUSES.includes(status)) return { success: false, error: 'Invalid status.' }
     const { data, error } = await supabase.from('work_orders').update({ status }).eq('id', id).select('id')
-    if (error) return { success: false, error: error.message }
+    if (error) return { success: false, error: workOrderWriteError(error) }
     if (!data?.length) return { success: false, error: 'Not permitted or work order not found.' }
     revalidatePath('/dashboard/work-orders')
     return { success: true }

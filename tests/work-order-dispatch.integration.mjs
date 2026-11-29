@@ -60,6 +60,8 @@ export async function verifyDispatch({ newClient, anon, seedLegacy, fixturePassw
   const historical = result(await db.from('work_orders').select('id,title,equipment_id,status').eq('status', 'verified_closed').single())
   assert.equal(historical.title, ' Historical  loop test ')
   assert.equal(historical.equipment_id, null)
+  assert.deepEqual(result(await db.from('work_order_technicians').select('technician_id,active').eq('work_order_id', historical.id)),
+    [{ technician_id: originalTech.id, active: false }])
   result(await db.from('work_orders').update({ description: 'Historical record editable by admin' }).eq('id', historical.id))
 
   const visible = async (actor, id) => result(await actor.client.from('work_orders').select('id').eq('id', id)).length === 1
@@ -88,11 +90,80 @@ export async function verifyDispatch({ newClient, anon, seedLegacy, fixturePassw
   const busy = result(await db.from('work_orders').insert({ ...order, title: 'PM: Dispatch PM fixture' }).select('id').single())
   result(await people.shift_technician.client.from('work_orders').insert({ ...order, title: 'Shift self dispatch',
     created_by: people.shift_technician.id, assigned_to: people.shift_technician.id }))
+  await verifyTechnicianGroup({ asset, busy, db, leader, owner, people, originalTech, spare, session, seedLegacy, visible })
   const smoke = process.env.MAINTFLOW_PLAYWRIGHT_MODULE
   if (smoke) {
     await verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, people, db, busy, pm, asset, catalogTitle })
   }
   console.log('Passed work-order, role/RLS, catalog, equipment, concurrency, lifecycle, PM, and inventory fixture checks.')
+}
+
+async function verifyTechnicianGroup({ asset, busy, db, leader, owner, people, originalTech, spare, session, seedLegacy, visible }) {
+  await seedLegacy('89107', 'dispatch-third@example.test', 'technician', 'Third technician')
+  const third = await session('dispatch-third@example.test')
+  const stock = people.stock_keeper
+  const tech = people.technician
+  const base = { p_description: null, p_equipment_id: asset.id, p_team_leader_id: owner.id, p_priority: 'medium' }
+  const create = (title, ids, client = db) => client.rpc('create_work_order_with_technicians',
+    { ...base, p_title: title, p_technician_ids: ids })
+  const edit = (id, previous, ids, client = db) => client.rpc('set_work_order_technicians',
+    { p_order_id: id, p_previous_ids: previous, p_technician_ids: ids })
+  const orderId = async (title) => result(await db.from('work_orders').select('id').eq('title', title).single()).id
+  const members = async (id) => result(await db.from('work_order_technicians').select('technician_id,active').eq('work_order_id', id))
+  const status = (id, value, client = db) => client.from('work_orders').update({ status: value }).eq('id', id)
+  assert.equal((await create('Duplicate group', [tech.id, tech.id])).error.code, '23514')
+  assert.equal((await create('Ineligible group', [tech.id, people.shift_technician.id])).error.code, '23514')
+  assert.equal((await create('Busy secondary', [tech.id, stock.id])).error.code, '23505')
+  assert.equal(result(await db.from('work_orders').select('id').in('title', ['Duplicate group', 'Ineligible group', 'Busy secondary'])).length, 0)
+  result(await status(busy.id, 'verified_closed'))
+  result(await create('Group one', [third.id]))
+  const one = await orderId('Group one')
+  result(await status(one, 'verified_closed'))
+
+  // Different primary technicians race for the same secondary technician.
+  const contenders = [['Group race A', [tech.id, third.id]], ['Group race B', [stock.id, third.id]]]
+  const results = await Promise.all(contenders.map(([title, ids]) => create(title, ids)))
+  assert.deepEqual(results.map((reply) => reply.error?.code ?? 'ok').sort(), ['23505', 'ok'])
+  const [title, initial] = contenders[results.findIndex((reply) => !reply.error)]
+  const id = await orderId(title)
+  assert.equal(result(await db.from('work_orders').select('id').in('title', contenders.map(([name]) => name))).length, 1)
+  assert.equal((await members(id)).length, 2)
+  assert.equal(await visible(third, id), true)
+  assert.equal(await visible(originalTech, id), false)
+  assert.equal((await originalTech.client.from('work_order_technicians').select('technician_id').eq('work_order_id', id)).data.length, 0)
+  assert.equal((await third.client.from('work_order_technicians').delete().eq('work_order_id', id)).error.code, '42501')
+  for (const actor of [tech, people.manager, people.stock_keeper, people.shift_technician]) {
+    assert.equal((await edit(id, initial, [], actor.client)).error.code, '42501')
+  }
+  assert.equal((await people.superintendent.client.rpc('set_work_order_technicians',
+    { p_order_id: id, p_previous_ids: [], p_technician_ids: [third.id] })).error.code, 'PT409')
+  result(await edit(id, initial, [...initial, originalTech.id], leader.client))
+  assert.equal((await members(id)).length, 3)
+  result(await third.client.rpc('log_work_order_part', { p_work_order_id: id, p_part_id: spare.id, p_quantity_used: 1 }))
+  assert.equal(result(await db.from('inventory').select('stock_quantity').eq('id', spare.id).single()).stock_quantity, 2)
+  assert.equal((await edit(id, [...initial, originalTech.id], [third.id, people.manager.id])).error.code, '23514')
+  assert.equal((await members(id)).length, 3)
+  result(await edit(id, [...initial, originalTech.id], initial))
+  assert.equal((await members(id)).length, 2)
+  result(await create('Released by edit', [originalTech.id]))
+  result(await status(await orderId('Released by edit'), 'verified_closed'))
+  result(await status(id, 'completed_pending_review', third.client))
+  assert.ok((await members(id)).every((entry) => !entry.active))
+  result(await create('Busy on reopening', [third.id]))
+  assert.equal((await status(id, 'in_progress', leader.client)).error.code, '23505')
+  assert.equal(result(await db.from('work_orders').select('status').eq('id', id).single()).status, 'completed_pending_review')
+  result(await status(await orderId('Busy on reopening'), 'verified_closed'))
+  result(await status(id, 'in_progress', leader.client))
+  assert.ok((await members(id)).every((entry) => entry.active))
+  result(await status(id, 'verified_closed'))
+  const group = [tech.id, stock.id, third.id, originalTech.id]
+  result(await create('Group four', group))
+  const four = await orderId('Group four')
+  assert.equal((await members(four)).length, 4)
+  result(await status(four, 'verified_closed'))
+  // Restore the availability setup used by the browser fixture.
+  result(await status(busy.id, 'in_progress'))
+  console.log('Passed group creation, edit and replay protection, assignment RLS, concurrent secondary conflicts, and lifecycle release checks.')
 }
 
 async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, people, db, busy, pm, asset, catalogTitle }) {
@@ -110,7 +181,8 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     const title = page.getByLabel('Task Title (Required)', { exact: true })
     const equipment = page.getByLabel('Target Equipment (Required)', { exact: true })
     const leaders = page.getByLabel('Assign Team Leader (Required)', { exact: true })
-    const technicians = page.getByLabel('Assign Technician (Required)', { exact: true })
+    const technicians = page.getByLabel('Add technician', { exact: true })
+    const search = page.getByRole('searchbox', { name: 'Search technicians by name or employee number' })
     await leaders.locator('option').filter({ hasText: /7698/ }).waitFor({ state: 'attached' })
     await technicians.locator(`option[value="${people.technician.id}"]`).waitFor({ state: 'attached' })
     assert.equal(await title.inputValue(), 'option:PM: Dispatch PM fixture')
@@ -118,7 +190,7 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     assert.equal(await technicians.locator(`option[value="${people.stock_keeper.id}"]`).count(), 0)
     assert.equal(await technicians.locator(`option[value="${people.shift_technician.id}"]`).count(), 0)
     result(await db.from('work_orders').update({ status: 'verified_closed' }).eq('id', busy.id))
-    await technicians.focus()
+    await search.focus()
     await technicians.locator(`option[value="${people.stock_keeper.id}"]`).waitFor({ state: 'attached' })
     await page.getByRole('searchbox', { name: 'Search task title' }).fill('calibrate fixture')
     await title.locator('option').filter({ hasText: catalogTitle }).waitFor({ state: 'attached' })
@@ -137,25 +209,29 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     const selectedAsset = result(await db.from('equipment').select('id').eq('asset_tag', 'BROWSER-PT-FIXTURE').single())
     assert.equal(await equipment.inputValue(), `option:${selectedAsset.id}`)
     await leaders.selectOption({ label: 'Legacy fixture (7698)' })
+    await search.fill('89104')
     await technicians.selectOption(people.stock_keeper.id)
+    assert.equal(await technicians.locator(`option[value="${people.stock_keeper.id}"]`).count(), 0)
+    await technicians.selectOption(people.technician.id)
+    await page.getByText('2 selected', { exact: true }).waitFor()
     const dispatch = page.getByRole('button', { name: 'Dispatch Work Order' })
     await dispatch.evaluate((button) => { button.click(); button.click() })
     await page.getByRole('heading', { name: 'Browser instrument calibration fixture' }).waitFor()
     const created = result(await db.from('work_orders').select('id, equipment_id').eq('title', 'Browser instrument calibration fixture').in('status', activeStatuses))
     assert.deepEqual(created.map((entry) => entry.equipment_id), [selectedAsset.id])
     await page.getByRole('heading', { name: 'Browser instrument calibration fixture' }).click()
-    await page.getByRole('button', { name: 'Change technician assignment' }).click()
-    const editor = page.getByLabel('Technician', { exact: true })
-    await editor.locator(`option[value="${people.technician.id}"]`).waitFor({ state: 'attached' })
-    assert.equal(await editor.inputValue(), people.stock_keeper.id)
-    await editor.selectOption(people.technician.id)
+    await page.getByRole('button', { name: 'Change assigned technicians' }).click()
+    await page.getByRole('button', { name: 'Remove Dispatch stock_keeper (89104)' }).click()
     await page.getByRole('button', { name: 'Save assignment' }).click()
-    await page.getByRole('button', { name: 'Change technician assignment' }).waitFor()
+    await page.getByRole('button', { name: 'Change assigned technicians' }).waitFor()
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(`${appUrl}/dashboard/work-orders`)
     await technicians.locator(`option[value="${people.stock_keeper.id}"]`).waitFor({ state: 'attached' })
     await title.locator('option').filter({ hasText: 'Browser instrument calibration fixture' }).waitFor({ state: 'attached' })
     assert.equal(await technicians.locator(`option[value="${people.technician.id}"]`).count(), 0)
+    await page.getByLabel('Filter by technician').selectOption(people.technician.id)
+    await page.getByRole('heading', { name: 'Browser instrument calibration fixture' }).waitFor()
+    assert.equal(await page.getByRole('heading', { name: 'Shift self dispatch' }).count(), 0)
     await delay(50)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
     console.log('Passed desktop and mobile browser dispatch, searchable options, inline creation, auto-selection, duplicate-click protection, and reassignment.')

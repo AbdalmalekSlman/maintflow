@@ -193,8 +193,8 @@ export async function DELETE(request: Request) {
     const { count: assignedCount, error: assignedError } =
       await supabase
         .from('work_orders')
-        .select('id', { count: 'exact', head: true })
-        .eq('assigned_to', targetUserId)
+        .select('id, assignments:work_order_technicians!inner(technician_id)', { count: 'exact', head: true })
+        .eq('assignments.technician_id', targetUserId)
         .or('status.is.null,status.neq.verified_closed')
 
     if (assignedError) {
