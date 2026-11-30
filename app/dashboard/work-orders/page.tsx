@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase'
 import { Permissions, PlantRole } from '@/lib/permissions'
 import { addWorkOrderTaskTitle, createWorkOrder, getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames } from '@/app/actions/workOrders'
 import { createEquipment } from '@/app/actions/equipment'
+import { equipmentLabel, type EquipmentIdentity } from '@/lib/equipment'
 import { assignedTechnicianLabel, assignmentLabel, TASK_TITLE_MAX_LENGTH, workOrderWriteError } from '@/lib/workOrderDispatch'
 import type { AssignmentPerson, WorkOrderTechnician } from '@/lib/workOrderDispatch'
 import DispatchPicker from './DispatchPicker'
@@ -31,7 +32,7 @@ interface WorkOrder {
 status: WorkOrderStatus
   created_at: string
 
-  equipment: { name: string } | null
+  equipment: EquipmentIdentity | null
   team_leader: { full_name: string } | null
   team_leader_id: string | null
   assignments: WorkOrderTechnician[]
@@ -39,7 +40,7 @@ status: WorkOrderStatus
 
 interface EquipmentOption {
   id: string
-  name: string
+  name: string | null
   asset_tag: string | null
   location: string | null
 }
@@ -154,7 +155,7 @@ const canVerifyClose =
     const query = supabase
       .from('work_orders')
       .select(
-        'id, title, description, priority, status, created_at, team_leader_id, equipment:equipment_id(name), team_leader:team_leader_id(full_name), assignments:work_order_technicians(technician_id)'
+        'id, title, description, priority, status, created_at, team_leader_id, equipment:equipment_id(name, asset_tag), team_leader:team_leader_id(full_name), assignments:work_order_technicians(technician_id)'
       )
       .order('created_at', { ascending: false })
 
@@ -172,7 +173,7 @@ const canVerifyClose =
         setListError('Unable to load technician names. Refresh and try again.')
       }
     }
-    const { data: eqData } = await supabase.from('equipment').select('id, name, asset_tag, location').order('name')
+    const { data: eqData } = await supabase.from('equipment').select('id, name, asset_tag, location').order('asset_tag')
     if (eqData) setEquipmentList(eqData)
 
     if (activeRole && Permissions.canCreateWorkOrder(activeRole)) {
@@ -253,7 +254,7 @@ const canVerifyClose =
         setTitle(result.title)
         setNewTitle('')
       } else {
-        if (!asset.name.trim()) return setFormError('Enter an equipment name.')
+        if (!asset.asset_tag.trim()) return setFormError('Enter an asset tag.')
         const data = new FormData()
         for (const [name, value] of Object.entries(asset)) data.set(name, value)
         const result = await createEquipment(data)
@@ -331,7 +332,7 @@ const canVerifyClose =
 
               <div>
                 <DispatchPicker label="Target Equipment" options={equipmentList.map((item) => ({
-                  value: item.id, label: [item.name, item.asset_tag, item.location].filter(Boolean).join(' · '),
+                  value: item.id, label: [equipmentLabel(item), item.location].filter(Boolean).join(' · '),
                 }))} value={equipmentId} onSelect={setEquipmentId}
                   addLabel="+ Add New Equipment" onAdd={Permissions.canEditEquipment(userRole) ? () => setAdding('equipment') : undefined} />
               </div>
@@ -378,7 +379,7 @@ const canVerifyClose =
                     </label>
                   ) : (
                     <div className="grid gap-3 md:grid-cols-3">
-                      {([['name', 'Equipment name'], ['asset_tag', 'Asset tag (optional)'], ['location', 'Location (optional)']] as const).map(([key, label]) => (
+                      {([['name', 'Equipment name (optional)'], ['asset_tag', 'Asset tag'], ['location', 'Location (optional)']] as const).map(([key, label]) => (
                         <label key={key} className="block text-xs text-slate-700">{label}
                           <input value={asset[key]} onChange={(e) => setAsset({ ...asset, [key]: e.target.value })}
                             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
@@ -461,7 +462,7 @@ const canVerifyClose =
                     <p className="text-xs text-slate-400">
                       Equipment:{' '}
                       <span className="font-medium text-slate-700">
-                        {wo.equipment?.name || 'General Facility'}
+                        {wo.equipment ? equipmentLabel(wo.equipment) : 'General Facility'}
                       </span>{' '}
                       • Team Leader:{' '}
                       <span className="font-medium text-slate-700">

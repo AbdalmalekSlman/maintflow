@@ -8,14 +8,16 @@ import { useRouter } from 'next/navigation'
 import { Search, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Permissions } from '@/lib/permissions'
+import { equipmentLabel, UNNAMED_EQUIPMENT } from '@/lib/equipment'
 import { useWorkspaceProfile } from '../_components/WorkspaceShell'
 
 type EquipmentStatus = 'operational' | 'under_maintenance' | 'out_of_service'
 const PAGE_SIZE = 25
 const SEARCH_DELAY = 250
 
-type EquipmentQuery = { search: string; location: string; status: EquipmentStatus | ''; page: number }
-const initialQuery: EquipmentQuery = { search: '', location: '', status: '', page: 1 }
+type NameStatus = '' | 'named' | 'missing'
+type EquipmentQuery = { search: string; location: string; status: EquipmentStatus | ''; nameStatus: NameStatus; page: number }
+const initialQuery: EquipmentQuery = { search: '', location: '', status: '', nameStatus: '', page: 1 }
 type EquipmentResult = { key: string; records: EquipmentItem[]; count: number; error: boolean }
 
 function postgrestLiteralPattern(value: string) {
@@ -33,7 +35,7 @@ const normalizeEquipmentStatus = (status?: string | null): EquipmentStatus => {
 
 interface EquipmentItem {
   id: string
-  name: string
+  name: string | null
   asset_tag: string | null
   location: string | null
   status: EquipmentStatus | null
@@ -72,13 +74,13 @@ export default function EquipmentPage() {
   const [historyError, setHistoryError] = useState<string | null>(null)
   const term = criteria.search.trim()
   const locationFilter = criteria.location.trim()
-  const { page, status: statusFilter } = criteria
-  const queryKey = JSON.stringify([term, locationFilter, statusFilter, page, revision])
+  const { page, status: statusFilter, nameStatus } = criteria
+  const queryKey = JSON.stringify([term, locationFilter, statusFilter, nameStatus, page, revision])
   const currentResult = result?.key === queryKey ? result : null
   const loading = currentResult === null
   const count = currentResult?.count ?? 0
   const totalPages = Math.max(1, Math.ceil((currentResult?.count ?? result?.count ?? 0) / PAGE_SIZE))
-  const activeFilters = Boolean(criteria.search || criteria.location || statusFilter)
+  const activeFilters = Boolean(criteria.search || criteria.location || statusFilter || nameStatus)
   const visiblePages = [...new Set([1, page - 1, page, page + 1, totalPages])]
     .filter((number) => number >= 1 && number <= totalPages)
     .sort((left, right) => left - right)
@@ -119,6 +121,8 @@ export default function EquipmentPage() {
         .abortSignal(controller.signal)
       if (filters.length) query = query.or('and(' + filters.join(',') + ')')
       if (statusFilter) query = query.eq('status', statusFilter)
+      if (nameStatus === 'missing') query = query.is('name', null)
+      if (nameStatus === 'named') query = query.not('name', 'is', null)
 
       try {
         const { data, error, count } = await query
@@ -126,7 +130,7 @@ export default function EquipmentPage() {
         const lastPage = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE))
         if (page > 1 && (error?.code === 'PGRST103' || (count !== null && page > lastPage))) {
           setCriteria((current) => current.page === page && current.search.trim() === term &&
-            current.location.trim() === locationFilter && current.status === statusFilter
+            current.location.trim() === locationFilter && current.status === statusFilter && current.nameStatus === nameStatus
             ? { ...current, page: count === null ? page - 1 : Math.min(page - 1, lastPage) } : current)
           return
         }
@@ -142,24 +146,23 @@ export default function EquipmentPage() {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [term, locationFilter, statusFilter, page, queryKey])
+  }, [term, locationFilter, statusFilter, nameStatus, page, queryKey])
 
   const handleAddEquipment = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    const trimmedName = name.trim()
-    if (!trimmedName) {
-      alert('Please enter an equipment name.')
+    const normalizedTag = serialNumber.trim()
+    if (!normalizedTag) {
+      alert('Please enter an asset tag.')
       return
     }
 
-    const normalizedTag = serialNumber.trim() || null
     setSubmitting(true)
 
     try {
       const { error } = await supabase.from('equipment').insert([
         {
-          name: trimmedName,
+          name: name.trim() || null,
           asset_tag: normalizedTag,
           location: location.trim() || null,
           status: 'operational',
@@ -190,7 +193,7 @@ export default function EquipmentPage() {
 
   const startEditing = (item: EquipmentItem) => {
     setEditingId(item.id)
-    setEditName(item.name)
+    setEditName(item.name ?? '')
     setEditAssetTag(item.asset_tag ?? '')
     setEditLocation(item.location ?? '')
     setEditStatus(normalizeEquipmentStatus(item.status))
@@ -205,20 +208,20 @@ export default function EquipmentPage() {
   }
 
   const handleSaveEdit = async (id: string) => {
-    const trimmedName = editName.trim()
-    if (!trimmedName) {
-      alert('Please enter an equipment name.')
+    const normalizedName = editName.trim() || null
+    const normalizedTag = editAssetTag.trim()
+    if (!normalizedTag) {
+      alert('Please enter an asset tag.')
       return
     }
 
-    const normalizedTag = editAssetTag.trim() || null
     setSavingEdit(true)
 
     try {
       const { data, error } = await supabase
         .from('equipment')
         .update({
-          name: trimmedName,
+          name: normalizedName,
           asset_tag: normalizedTag,
           location: editLocation.trim() || null,
           status: editStatus,
@@ -252,7 +255,7 @@ export default function EquipmentPage() {
           prev
             ? {
                 ...prev,
-                name: trimmedName,
+                name: normalizedName,
                 asset_tag: normalizedTag,
                 location: editLocation.trim() || null,
                 status: editStatus,
@@ -311,15 +314,16 @@ export default function EquipmentPage() {
             <h2 className="text-lg font-semibold text-slate-800 mb-4">Register New Equipment</h2>
             <form onSubmit={handleAddEquipment} className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
-                <label htmlFor="equipment-field-1" className="block text-xs font-medium text-slate-600 mb-1">Equipment Name</label>
+                <label htmlFor="equipment-field-1" className="block text-xs font-medium text-slate-600 mb-1">Equipment Name (Optional)</label>
                 <input id="equipment-field-1"
                   type="text"
-                  required
+                  aria-describedby="equipment-name-help"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. CNC Milling Machine #2"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
+                <p id="equipment-name-help" className="mt-1 text-xs text-slate-600">You can add a name later.</p>
               </div>
               <div>
                 <label htmlFor="equipment-field-2" className="block text-xs font-medium text-slate-600 mb-1">Asset Tag</label>
@@ -361,8 +365,8 @@ export default function EquipmentPage() {
           <div className="surface-pad space-y-3 border-b border-slate-200">
             <h2 className="font-semibold">Registered Assets</h2>
             <div role="search" aria-label="Equipment register filters"
-              className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
-              <div className="min-w-0 sm:col-span-2 xl:col-span-1">
+              className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-4 xl:items-end">
+              <div className="min-w-0 sm:col-span-2 xl:col-span-4">
                 <label htmlFor="equipment-search" className="mb-1 block text-sm font-medium">Search equipment</label>
                 <div className="relative">
                   <Search size={18} aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 my-auto text-slate-500" />
@@ -397,6 +401,16 @@ export default function EquipmentPage() {
                   <option value="operational">Operational</option>
                   <option value="under_maintenance">Under maintenance</option>
                   <option value="out_of_service">Out of service</option>
+                </select>
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="equipment-name-status" className="mb-1 block text-sm font-medium">Name Status</label>
+                <select id="equipment-name-status" value={nameStatus}
+                  onChange={(event) => setCriteria({ ...criteria, nameStatus: event.target.value as NameStatus, page: 1 })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="">All Equipment</option>
+                  <option value="named">Named Equipment</option>
+                  <option value="missing">Missing Name</option>
                 </select>
               </div>
               <button type="button" disabled={!activeFilters} className="ws-button ws-button-secondary"
@@ -448,7 +462,7 @@ export default function EquipmentPage() {
                               className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md text-sm text-slate-900"
                             />
                           ) : (
-                            item.name
+                            item.name || <span className="font-normal text-slate-600">{UNNAMED_EQUIPMENT}</span>
                           )}
                         </td>
 
@@ -594,7 +608,7 @@ export default function EquipmentPage() {
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <h2 className="text-lg font-semibold text-slate-800">
-                  Maintenance History — {selectedHistoryAsset?.name ?? ''}
+                  Maintenance History — {equipmentLabel(selectedHistoryAsset)}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Asset Tag: <span className="font-mono">{selectedHistoryAsset?.asset_tag || '—'}</span>

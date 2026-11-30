@@ -8,7 +8,7 @@ type ActionResult =
   | { success: true }
   | { success: false; error: string }
 
-type CreatedEquipment = { id: string; name: string; asset_tag: string | null; location: string | null }
+type CreatedEquipment = { id: string; name: string | null; asset_tag: string; location: string | null }
 
 const EQUIPMENT_ROLES = [
   'admin',
@@ -28,19 +28,19 @@ export async function createEquipment(
   try {
     const { supabase } = await verifyUserRole([...EQUIPMENT_ROLES])
 
-    const name = String(formData.get('name') ?? '').trim()
+    const name = String(formData.get('name') ?? '').trim() || null
     const assetTag =
-      String(formData.get('asset_tag') ?? '').trim() || null
+      String(formData.get('asset_tag') ?? '').trim()
     const location =
       String(formData.get('location') ?? '').trim() || null
     const status = String(
       formData.get('status') ?? 'operational'
     )
 
-    if (!name) {
+    if (!assetTag) {
       return {
         success: false,
-        error: 'Equipment name is required.',
+        error: 'Asset tag is required.',
       }
     }
 

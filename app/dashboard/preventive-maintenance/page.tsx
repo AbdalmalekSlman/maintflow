@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { Permissions, PlantRole } from '@/lib/permissions'
+import { equipmentLabel, type EquipmentIdentity } from '@/lib/equipment'
 
 interface PMSchedule {
   id: string
@@ -14,15 +15,10 @@ interface PMSchedule {
   next_due_date: string
   status: string
   equipment_id: string | null
-  equipment?: {
-    name: string
-  }
+  equipment?: EquipmentIdentity | null
 }
 
-interface EquipmentOption {
-  id: string
-  name: string
-}
+type EquipmentOption = EquipmentIdentity & { id: string }
 
 type PMFrequency = 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
 type DueUrgency = 'overdue' | 'upcoming' | 'normal'
@@ -165,7 +161,7 @@ export default function PreventiveMaintenancePage() {
     // 2. Fetch PM Schedules
     const { data: pmData, error: pmError } = await supabase
       .from('pm_schedules')
-      .select('id, title, description, frequency, next_due_date, status, equipment_id, equipment:equipment_id(name)')
+      .select('id, title, description, frequency, next_due_date, status, equipment_id, equipment:equipment_id(name, asset_tag)')
       .order('next_due_date', { ascending: true })
 
     if (!pmError && pmData) {
@@ -175,8 +171,8 @@ export default function PreventiveMaintenancePage() {
     // 3. Fetch Equipment list for dropdown
     const { data: eqData } = await supabase
       .from('equipment')
-      .select('id, name')
-      .order('name', { ascending: true })
+      .select('id, name, asset_tag')
+      .order('asset_tag', { ascending: true })
 
     if (eqData) {
       setEquipmentList(eqData)
@@ -429,7 +425,7 @@ export default function PreventiveMaintenancePage() {
                   <option value="">Select Equipment...</option>
                   {equipmentList.map((eq) => (
                     <option key={eq.id} value={eq.id}>
-                      {eq.name}
+                      {equipmentLabel(eq)}
                     </option>
                   ))}
                 </select>
@@ -527,7 +523,7 @@ export default function PreventiveMaintenancePage() {
                           <div className="font-medium text-slate-900">{pm.title}</div>
                           <div className="text-xs text-slate-500">{pm.description}</div>
                         </td>
-                        <td className="px-6 py-4">{pm.equipment?.name || 'General Plant'}</td>
+                        <td className="px-6 py-4">{pm.equipment ? equipmentLabel(pm.equipment) : 'General Plant'}</td>
                         <td className="px-6 py-4 capitalize">
                           {isEditing ? (
                             <select

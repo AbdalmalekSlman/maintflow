@@ -16,7 +16,7 @@ export interface Profile {
 
 export interface Equipment {
   id: string;
-  name: string;
+  name: string | null;
   asset_tag: string;
   location: string;
   status: EquipmentStatus;

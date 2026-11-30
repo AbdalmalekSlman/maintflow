@@ -30,9 +30,15 @@ export async function verifyDispatch({ newClient, anon, seedLegacy, fixturePassw
   const db = owner.client
   const asset = result(await db.from('equipment').insert({ name: 'Pressure transmitter', asset_tag: 'PT-11', location: 'Unit A' }).select('id').single())
   assert.equal((await db.from('equipment').insert({ name: 'Duplicate tag', asset_tag: ' pt-11 ' })).error.code, '23505')
-  result(await db.from('equipment').insert({ name: 'Untagged sensor', location: 'Line 1' }))
-  assert.equal((await db.from('equipment').insert({ name: ' untagged  SENSOR ', location: 'Line  1' })).error.code, '23505')
-  assert.ok((await people.shift_technician.client.from('equipment').insert({ name: 'Unauthorized' })).error)
+  assert.equal((await db.from('equipment').insert({ name: 'Untagged sensor' })).error.code, '23502')
+  assert.equal((await db.from('equipment').insert({ asset_tag: '\t \n' })).error.code, '23514')
+  const nameless = result(await db.from('equipment').insert([
+    { asset_tag: 'UNNAMED-FIXTURE-1' },
+    { asset_tag: 'UNNAMED-FIXTURE-2', name: '' },
+    { asset_tag: 'UNNAMED-FIXTURE-3', name: ' \t\n ' },
+  ]).select('id,name,asset_tag'))
+  assert.deepEqual(nameless.map(({ name }) => name), [null, null, null])
+  assert.equal((await people.shift_technician.client.from('equipment').insert({ asset_tag: 'UNAUTHORIZED' })).error.code, '42501')
 
   const titles = result(await db.from('work_order_task_titles').select('title'))
   assert.ok(titles.some(({ title }) => title === 'Calibrate pressure transmitter'))
@@ -86,7 +92,7 @@ export async function verifyDispatch({ newClient, anon, seedLegacy, fixturePassw
   result(await leader.client.from('work_orders').update({ status: 'in_progress' }).eq('id', workOrderId))
   result(await leader.client.from('work_orders').update({ status: 'verified_closed' }).eq('id', workOrderId))
 
-  const pm = result(await leader.client.from('pm_schedules').insert({ title: 'Dispatch PM fixture', equipment_id: asset.id,
+  const pm = result(await leader.client.from('pm_schedules').insert({ title: 'Dispatch PM fixture', equipment_id: nameless[0].id,
     frequency: 'monthly', next_due_date: '2030-01-01', status: 'pending_approval' }).select('id').single())
   result(await db.from('pm_schedules').update({ status: 'active' }).eq('id', pm.id))
   const busy = result(await db.from('work_orders').insert({ ...order, title: 'PM: Dispatch PM fixture' }).select('id').single())
@@ -95,7 +101,7 @@ export async function verifyDispatch({ newClient, anon, seedLegacy, fixturePassw
   await verifyTechnicianGroup({ asset, busy, db, leader, owner, people, originalTech, spare, session, seedLegacy, visible })
   const smoke = process.env.MAINTFLOW_PLAYWRIGHT_MODULE
   if (smoke) {
-    await verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, people, db, busy, pm, asset, catalogTitle })
+    await verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, people, db, busy, pm, asset: nameless[0], catalogTitle })
   }
   console.log('Passed work-order, role/RLS, catalog, equipment, concurrency, lifecycle, PM, and inventory fixture checks.')
 }
@@ -170,7 +176,7 @@ async function verifyTechnicianGroup({ asset, busy, db, leader, owner, people, o
 
 async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, people, db, busy, pm, asset, catalogTitle }) {
   const { chromium } = await import(smoke)
-  const browser = await chromium.launch({ channel: 'msedge', headless: true })
+  const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : 'chromium', headless: true })
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
     const cookie = await login('7698', fixturePassword)
@@ -179,6 +185,8 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
       return { url: appUrl, name: item.slice(0, equals), value: item.slice(equals + 1) }
     }))
     const page = await context.newPage()
+    const pageErrors = []
+    page.on('pageerror', (error) => pageErrors.push(error.message))
     await page.goto(`${appUrl}/dashboard/work-orders?pmSchedule=${pm.id}`)
     const title = page.getByLabel('Task Title (Required)', { exact: true })
     const equipment = page.getByLabel('Target Equipment (Required)', { exact: true })
@@ -204,11 +212,12 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     await equipment.selectOption('')
     assert.equal(await equipment.evaluate((element) => element.checkValidity()), false)
     await equipment.selectOption('__add__')
-    await page.getByLabel('Equipment name', { exact: true }).fill('Browser fixture transmitter')
-    await page.getByLabel('Asset tag (optional)', { exact: true }).fill('BROWSER-PT-FIXTURE')
+    await page.getByLabel('Asset tag', { exact: true }).fill('BROWSER-PT-FIXTURE')
+    await page.getByLabel('Location (optional)', { exact: true }).fill('Browser Bay')
     await page.getByRole('button', { name: 'Save Equipment' }).click()
     await page.getByRole('group', { name: 'New Equipment' }).waitFor({ state: 'detached' })
-    const selectedAsset = result(await db.from('equipment').select('id').eq('asset_tag', 'BROWSER-PT-FIXTURE').single())
+    const selectedAsset = result(await db.from('equipment').select('id,name').eq('asset_tag', 'BROWSER-PT-FIXTURE').single())
+    assert.equal(selectedAsset.name, null)
     assert.equal(await equipment.inputValue(), `option:${selectedAsset.id}`)
     await leaders.selectOption({ label: 'Legacy fixture (7698)' })
     await search.fill('89104')
@@ -222,6 +231,8 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     const created = result(await db.from('work_orders').select('id, equipment_id').eq('title', 'Browser instrument calibration fixture').in('status', activeStatuses))
     assert.deepEqual(created.map((entry) => entry.equipment_id), [selectedAsset.id])
     await page.getByRole('heading', { name: 'Browser instrument calibration fixture' }).click()
+    await page.waitForURL(appUrl + '/dashboard/work-orders/' + created[0].id)
+    await page.getByRole('paragraph').filter({ hasText: 'BROWSER-PT-FIXTURE — Unnamed Equipment' }).waitFor()
     await page.getByRole('button', { name: 'Change assigned technicians' }).click()
     await page.getByRole('button', { name: 'Remove Dispatch stock_keeper (89104)' }).click()
     await page.getByRole('button', { name: 'Save assignment' }).click()
@@ -239,12 +250,36 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     await page.goto(appUrl + '/dashboard/equipment')
     const registrySearch = page.getByRole('searchbox', { name: 'Search equipment' })
     await registrySearch.fill('  browser-pt-fixture  ')
-    await page.getByText('Browser fixture transmitter', { exact: true }).waitFor()
+    await page.getByText('Unnamed Equipment', { exact: true }).waitFor()
     assert.equal(await page.getByRole('row').count(), 2)
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await page.getByRole('table').getByRole('textbox', { name: 'Equipment name' }).fill('Browser fixture transmitter')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByText('Browser fixture transmitter', { exact: true }).waitFor()
+    assert.equal(result(await db.from('equipment').select('id').eq('asset_tag', 'BROWSER-PT-FIXTURE').single()).id, selectedAsset.id)
+    assert.equal(result(await db.from('work_orders').select('equipment_id').eq('id', created[0].id).single()).equipment_id, selectedAsset.id)
+    await page.getByRole('button', { name: 'Edit', exact: true }).click()
+    await page.getByRole('table').getByRole('textbox', { name: 'Equipment name' }).fill('')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await page.getByText('Unnamed Equipment', { exact: true }).waitFor()
+    const registryFilters = page.getByRole('search', { name: 'Equipment register filters' })
+    await registrySearch.fill('  browser-pt-  ')
+    await registryFilters.getByRole('combobox', { name: 'Name Status' }).selectOption('missing')
+    await registryFilters.getByRole('textbox', { name: 'Location' }).fill('Browser Bay')
+    await registryFilters.getByRole('combobox', { name: 'Equipment status' }).selectOption('operational')
+    await page.getByText('1 matching equipment record', { exact: true }).waitFor()
+    await registryFilters.getByRole('combobox', { name: 'Name Status' }).selectOption('named')
+    await page.getByText('No matching equipment found. Try a different term or clear the filters.', { exact: true }).waitFor()
+    await registryFilters.getByRole('button', { name: 'Clear all filters' }).click()
     await registrySearch.fill('no-such-equipment-fixture')
     await page.getByText('No matching equipment found. Try a different term or clear the filters.', { exact: true }).waitFor()
     await registrySearch.fill('')
     await page.getByText('Pressure transmitter', { exact: true }).waitFor()
+    await page.goto(appUrl + '/dashboard/preventive-maintenance')
+    const pmAsset = page.getByLabel('Target Equipment', { exact: true })
+    await pmAsset.locator('option').filter({ hasText: 'UNNAMED-FIXTURE-1 — Unnamed Equipment' }).waitFor({ state: 'attached' })
+    await pmAsset.selectOption(asset.id)
+    assert.equal(await pmAsset.inputValue(), asset.id)
     const screenshotDirectory = process.env.MAINTFLOW_SCREENSHOTS
     if (screenshotDirectory) {
       await mkdir(screenshotDirectory, { recursive: true })
@@ -253,7 +288,7 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
         for (const [route, titleText, filename] of [
           ['/dashboard', 'Work Orders', 'dashboard'],
           ['/dashboard/work-orders', 'Browser instrument calibration fixture', 'work-orders'],
-          ['/dashboard/equipment', 'Browser fixture transmitter', 'equipment'],
+          ['/dashboard/equipment', 'BROWSER-PT-FIXTURE', 'equipment'],
         ]) {
           await page.goto(appUrl + route)
           await page.getByText(titleText, { exact: true }).filter({ visible: true }).first().waitFor()
@@ -271,6 +306,7 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     if (process.env.MAINTFLOW_AXE_SCRIPT) {
       await verifyWorkspaceNavigation({ browser, page, appUrl, login, fixturePassword, screenshotDirectory, workOrderId: created[0].id })
     }
+    assert.deepEqual(pageErrors, [])
     console.log('Passed desktop and mobile browser dispatch, searchable options, inline creation, auto-selection, duplicate-click protection, and reassignment.')
   } finally {
     await browser.close()
@@ -302,6 +338,13 @@ async function verifyRegistryPagination({ context, appUrl, db, manager }) {
   const page = await context.newPage()
   await page.setViewportSize({ width: 1440, height: 900 })
   const ranges = []
+  let lastEquipmentResponse
+  page.on('response', (response) => {
+    const url = new URL(response.url())
+    if (url.pathname === '/rest/v1/equipment') {
+      lastEquipmentResponse = { status: response.status(), range: response.headers()['content-range'] }
+    }
+  })
   page.on('request', (request) => {
     const url = new URL(request.url())
     if (request.method() === 'GET' && url.pathname === '/rest/v1/equipment') ranges.push(url.searchParams.get('limit'))
@@ -310,7 +353,14 @@ async function verifyRegistryPagination({ context, appUrl, db, manager }) {
   const search = page.getByRole('searchbox', { name: 'Search equipment' })
   const filters = page.getByRole('search', { name: 'Equipment register filters' })
   const pagination = page.getByRole('navigation', { name: 'Equipment pagination' })
-  const count = (number) => page.getByText(number + ' matching equipment ' + (number === 1 ? 'record' : 'records'), { exact: true }).waitFor()
+  const count = async (number) => {
+    try {
+      await page.getByText(number + ' matching equipment ' + (number === 1 ? 'record' : 'records'), { exact: true }).waitFor()
+    } catch (error) {
+      console.error('Registry fixture count failed', { number, lastEquipmentResponse, status: await page.getByRole('status').allTextContents() })
+      throw error
+    }
+  }
   const tags = () => page.locator('tbody tr td:nth-child(2)').allTextContents()
   const previous = pagination.getByRole('button', { name: 'Previous', exact: true })
   const next = pagination.getByRole('button', { name: 'Next', exact: true })
@@ -386,7 +436,7 @@ async function verifyRegistryPagination({ context, appUrl, db, manager }) {
   await count(fullCount)
   await search.fill('zz-page')
   await count(1200)
-  await page.getByRole('textbox', { name: 'Equipment Name', exact: true }).fill('Registry new item')
+  await page.getByRole('textbox', { name: 'Equipment Name (Optional)', exact: true }).fill('Registry new item')
   await page.getByRole('textbox', { name: 'Asset Tag', exact: true }).fill('ZZ-PAGE-1201')
   await page.getByRole('textbox', { name: 'Location', exact: true }).first().fill('Registry Bay A')
   await page.getByRole('button', { name: 'Register Equipment' }).click()

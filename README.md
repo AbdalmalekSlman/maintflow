@@ -20,6 +20,22 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Equipment records
+
+Asset tags are required and unique after trimming and case normalization. Equipment names are optional. Blank names are stored as SQL `NULL`. The Equipment Registry, Work Orders and Preventive Maintenance display **Unnamed Equipment** wherever the asset has no name. Editing a name leaves the asset ID and its relationships intact. The Registry's **Name Status** filter combines with search, location and equipment status before returning 25 assets per page.
+
+Apply [the optional-name migration](supabase/migrations/20261130082000_optional_equipment_names.sql) after verifying an encrypted backup and isolated restore. The migration retains equipment rows, foreign keys and role permissions. If an application release is rolled back, retain the additive schema and existing NULL names. The earlier application preserves links but cannot reliably display or edit unnamed assets. Pause unnamed-asset operations until a compatible release is restored. Do not restore the NOT NULL constraint with unnamed assets present.
+
+### Import previously unnamed instruments
+
+Use [the import utility](deployment/import-unnamed-equipment.py) with Python and `openpyxl`. Pass the reviewed workbook path, its SHA-256 and an existing private working directory outside Git. The utility reads only the Instruments worksheet, selects rows with missing names marked `create`, and checks text type, tag uniqueness, supported statuses and nonblank locations. Workbook notes are ignored. Review the validation counts and run the generated plan on the authorized production connection before approving the insert.
+
+After the site is serving the release and signed-in checks pass, generate the apply SQL with `--mode apply`. Run it with `psql -XqAt -v ON_ERROR_STOP=1` using the protected production Session Pooler connection and TLS verification. Save its receipt privately. The transaction repeats the normalized-tag conflict checks, inserts new records with NULL names, verifies all old rows are unchanged and leaves existing tags untouched. Confirm the counts and role access after committing. Keep the workbook, generated SQL and receipts outside Git. Follow the [backup and restore runbook](deployment/pull/supabase-free-backups.md) for private recovery evidence.
+
+Run the disposable integration stack with the employee-contact, work-order dispatch, multi-technician and optional-equipment migrations in order. The dispatch suite exercises equipment writes, null-name filters, pagination, role access, Work Orders and Preventive Maintenance.
+
+The original production workbook reconciled to 838 unique tags, including 815 named and 23 unnamed records. The unnamed dry run found 23 valid new rows and no existing tags, conflicts or validation failures. The private import receipts record the actual insert and post-import checks.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

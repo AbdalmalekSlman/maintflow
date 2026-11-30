@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { WorkOrderBadge } from '../WorkOrderBadge'
 import { supabase } from '@/lib/supabase'
 import { PlantRole } from '@/lib/permissions'
+import { equipmentLabel, type EquipmentIdentity } from '@/lib/equipment'
 import { getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames, updateWorkOrderAssignment } from '@/app/actions/workOrders'
 import { assignedTechnicianLabel, workOrderWriteError } from '@/lib/workOrderDispatch'
 import type { AssignmentPerson, WorkOrderTechnician } from '@/lib/workOrderDispatch'
@@ -20,11 +21,7 @@ interface WorkOrder {
   status: string
   outcome_notes: string
 
-  equipment?: {
-    name: string
-    asset_tag: string
-    location: string
-  } | null
+  equipment?: (EquipmentIdentity & { location: string | null }) | null
 
   team_leader?: {
     full_name: string
@@ -380,14 +377,11 @@ if (notFound) {
     </h3>
 
     <p className="text-sm font-semibold text-slate-900">
-      {equipment.name}{' '}
-      <span className="font-mono text-xs text-slate-500">
-        ({equipment.asset_tag})
-      </span>
+      {equipmentLabel(equipment)}
     </p>
 
     <p className="text-xs text-slate-600">
-      Location: {equipment.location}
+      Location: {equipment.location ?? '—'}
     </p>
   </div>
 )}
