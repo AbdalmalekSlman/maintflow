@@ -3,12 +3,26 @@
 import { PageHeading } from '../_components/PageHeading'
 import Link from 'next/link'
 import { WorkOrderBadge } from '../work-orders/WorkOrderBadge'
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { Search, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { Permissions, PlantRole } from '@/lib/permissions'
+import { Permissions } from '@/lib/permissions'
+import { useWorkspaceProfile } from '../_components/WorkspaceShell'
 
 type EquipmentStatus = 'operational' | 'under_maintenance' | 'out_of_service'
+const PAGE_SIZE = 25
+const SEARCH_DELAY = 250
+
+type EquipmentQuery = { search: string; location: string; status: EquipmentStatus | ''; page: number }
+const initialQuery: EquipmentQuery = { search: '', location: '', status: '', page: 1 }
+type EquipmentResult = { key: string; records: EquipmentItem[]; count: number; error: boolean }
+
+function postgrestLiteralPattern(value: string) {
+  // Escape regex metacharacters first, then escape the quoted PostgREST value.
+  const pattern = value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
+  return '"' + pattern.replace(/["\\]/g, '\\$&') + '"'
+}
 
 const normalizeEquipmentStatus = (status?: string | null): EquipmentStatus => {
   if (status === 'under_maintenance' || status === 'out_of_service' || status === 'operational') {
@@ -36,14 +50,16 @@ interface MaintenanceHistoryItem {
 }
 
 export default function EquipmentPage() {
-  const [equipment, setEquipment] = useState<EquipmentItem[]>([])
-  const [equipmentSearch, setEquipmentSearch] = useState('')
-  const [loading, setLoading] = useState(true)
+  const profile = useWorkspaceProfile()
+  const router = useRouter()
+  const searchInput = useRef<HTMLInputElement>(null)
+  const [criteria, setCriteria] = useState<EquipmentQuery>(initialQuery)
+  const [revision, setRevision] = useState(0)
+  const [result, setResult] = useState<EquipmentResult | null>(null)
   const [name, setName] = useState('')
   const [serialNumber, setSerialNumber] = useState('')
   const [location, setLocation] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [userRole, setUserRole] = useState<PlantRole | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editAssetTag, setEditAssetTag] = useState('')
@@ -54,73 +70,79 @@ export default function EquipmentPage() {
   const [historyItems, setHistoryItems] = useState<MaintenanceHistoryItem[]>([])
   const [loadingHistory, setLoadingHistory] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
-  const router = useRouter()
+  const term = criteria.search.trim()
+  const locationFilter = criteria.location.trim()
+  const { page, status: statusFilter } = criteria
+  const queryKey = JSON.stringify([term, locationFilter, statusFilter, page, revision])
+  const currentResult = result?.key === queryKey ? result : null
+  const loading = currentResult === null
+  const count = currentResult?.count ?? 0
+  const totalPages = Math.max(1, Math.ceil((currentResult?.count ?? result?.count ?? 0) / PAGE_SIZE))
+  const activeFilters = Boolean(criteria.search || criteria.location || statusFilter)
+  const visiblePages = [...new Set([1, page - 1, page, page + 1, totalPages])]
+    .filter((number) => number >= 1 && number <= totalPages)
+    .sort((left, right) => left - right)
 
-  
-
-const fetchEquipment = useCallback(async () => {
-  try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-
-    if (!user) {
-      router.replace('/')
-      return
-    }
-
-    const { data: profile, error: profileError } = await supabase
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
-      .single()
-
-    if (profileError) {
-      console.error('Error fetching user profile:', profileError.message)
-    } else if (profile?.role) {
-      setUserRole(profile.role as PlantRole)
-    }
-
-    const { data, error } = await supabase
-      .from('equipment')
-      .select('*')
-      .order('created_at', { ascending: false })
-
-    if (error) {
-      console.error('Error fetching equipment:', error.message)
-    } else if (data) {
-      setEquipment(data as EquipmentItem[])
-    }
-  } catch (err: unknown) {
-    console.error('Unexpected error:', err)
-  } finally {
-    setLoading(false)
+  function refreshEquipment() {
+    setRevision((value) => value + 1)
   }
-}, [router])
 
+  useEffect(() => {
+    window.addEventListener('focus', refreshEquipment)
+    return () => window.removeEventListener('focus', refreshEquipment)
+  }, [])
 
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) router.replace('/')
+    })
+    return () => subscription.unsubscribe()
+  }, [router])
 
-useEffect(() => {
-  const timer = window.setTimeout(() => {
-    void fetchEquipment()
-  }, 0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const first = (page - 1) * PAGE_SIZE
 
-  const {
-    data: { subscription },
-  } = supabase.auth.onAuthStateChange((_event, session) => {
-    if (!session) {
-      router.replace('/')
+    async function loadEquipment() {
+      const filters = []
+      if (term) {
+        const pattern = postgrestLiteralPattern(term)
+        filters.push('or(asset_tag.imatch.' + pattern + ',name.imatch.' + pattern + ',location.imatch.' + pattern + ')')
+      }
+      if (locationFilter) filters.push('location.imatch.' + postgrestLiteralPattern(locationFilter))
+
+      let query = supabase.from('equipment')
+        .select('id, name, asset_tag, location, status', { count: 'exact' })
+        .order('asset_tag', { ascending: true, nullsFirst: false })
+        .order('id', { ascending: true })
+        .range(first, first + PAGE_SIZE - 1)
+        .abortSignal(controller.signal)
+      if (filters.length) query = query.or('and(' + filters.join(',') + ')')
+      if (statusFilter) query = query.eq('status', statusFilter)
+
+      try {
+        const { data, error, count } = await query
+        if (controller.signal.aborted) return
+        const lastPage = Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE))
+        if (page > 1 && (error?.code === 'PGRST103' || (count !== null && page > lastPage))) {
+          setCriteria((current) => current.page === page && current.search.trim() === term &&
+            current.location.trim() === locationFilter && current.status === statusFilter
+            ? { ...current, page: count === null ? page - 1 : Math.min(page - 1, lastPage) } : current)
+          return
+        }
+        if (error || count === null || !data) throw new Error('Equipment request failed')
+        setResult({ key: queryKey, records: data as EquipmentItem[], count, error: false })
+      } catch {
+        if (!controller.signal.aborted) setResult({ key: queryKey, records: [], count: 0, error: true })
+      }
     }
-  })
 
-  return () => {
-    window.clearTimeout(timer)
-    subscription.unsubscribe()
-  }
-}, [fetchEquipment, router])
-
-   
-  
+    const timer = window.setTimeout(() => void loadEquipment(), SEARCH_DELAY)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [term, locationFilter, statusFilter, page, queryKey])
 
   const handleAddEquipment = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -160,7 +182,7 @@ useEffect(() => {
       setName('')
       setSerialNumber('')
       setLocation('')
-      await fetchEquipment()
+      refreshEquipment()
     } finally {
       setSubmitting(false)
     }
@@ -220,7 +242,7 @@ useEffect(() => {
 
       if (!data) {
         alert('Equipment is no longer available or you do not have permission to edit it.')
-        await fetchEquipment()
+        refreshEquipment()
         return
       }
 
@@ -238,7 +260,7 @@ useEffect(() => {
             : null
         )
       }
-      await fetchEquipment()
+      refreshEquipment()
     } finally {
       setSavingEdit(false)
     }
@@ -276,14 +298,7 @@ useEffect(() => {
     setHistoryError(null)
   }
 
-  const canEdit = userRole === null
-  ? false
-  : Permissions.canEditEquipment(userRole)
-  const searchTerm = equipmentSearch.trim().toLowerCase()
-  const visibleEquipment = searchTerm
-    ? equipment.filter((item) => [item.name, item.asset_tag, item.location]
-      .some((value) => value?.toLowerCase().includes(searchTerm)))
-    : equipment
+  const canEdit = Boolean(profile && !profile.passwordChangeRequired && Permissions.canEditEquipment(profile.role))
 
   return (
     <div>
@@ -343,24 +358,66 @@ useEffect(() => {
 
         {/* Equipment List Table */}
         <div className="surface overflow-hidden">
-          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-6 py-4">
-            <h2 className="font-semibold text-slate-800">Registered Assets ({equipment.length})</h2>
-            {equipment.length > 0 && (
-              <div className="w-full sm:w-72">
-                <label htmlFor="equipment-search" className="mb-1 block text-xs font-medium text-slate-600">Search equipment</label>
-                <input id="equipment-search" type="search" placeholder="Name, asset tag, or location"
-                  value={equipmentSearch} onChange={(event) => setEquipmentSearch(event.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <div className="surface-pad space-y-3 border-b border-slate-200">
+            <h2 className="font-semibold">Registered Assets</h2>
+            <div role="search" aria-label="Equipment register filters"
+              className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:items-end">
+              <div className="min-w-0 sm:col-span-2 xl:col-span-1">
+                <label htmlFor="equipment-search" className="mb-1 block text-sm font-medium">Search equipment</label>
+                <div className="relative">
+                  <Search size={18} aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-3 my-auto text-slate-500" />
+                  <input ref={searchInput} id="equipment-search" type="search" maxLength={120}
+                    placeholder="Asset tag, name, or location"
+                    value={criteria.search}
+                    onChange={(event) => setCriteria({ ...criteria, search: event.target.value, page: 1 })}
+                    className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-10 pr-12 text-sm [&::-webkit-search-cancel-button]:hidden" />
+                  {criteria.search && (
+                    <button type="button" aria-label="Clear search"
+                      className="workspace-icon-button absolute right-0 top-0"
+                      onClick={() => {
+                        setCriteria({ ...criteria, search: '', page: 1 })
+                        searchInput.current?.focus()
+                      }}><X size={17} aria-hidden="true" /></button>
+                  )}
+                </div>
               </div>
-            )}
-            {searchTerm && <p role="status" className="w-full text-sm text-slate-600">{visibleEquipment.length} matching assets</p>}
+              <div className="min-w-0">
+                <label htmlFor="equipment-location-filter" className="mb-1 block text-sm font-medium">Location</label>
+                <input id="equipment-location-filter" type="text" maxLength={100} placeholder="All locations"
+                  value={criteria.location}
+                  onChange={(event) => setCriteria({ ...criteria, location: event.target.value, page: 1 })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="equipment-status-filter" className="mb-1 block text-sm font-medium">Equipment status</label>
+                <select id="equipment-status-filter" value={statusFilter}
+                  onChange={(event) => setCriteria({ ...criteria, status: event.target.value as EquipmentQuery['status'], page: 1 })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="">All statuses</option>
+                  <option value="operational">Operational</option>
+                  <option value="under_maintenance">Under maintenance</option>
+                  <option value="out_of_service">Out of service</option>
+                </select>
+              </div>
+              <button type="button" disabled={!activeFilters} className="ws-button ws-button-secondary"
+                onClick={() => setCriteria(initialQuery)}>Clear all filters</button>
+            </div>
+            <p role="status" className="text-sm text-slate-600">
+              {loading ? 'Loading equipment…' : currentResult.error ? 'Equipment results are unavailable.' :
+                count + ' matching equipment ' + (count === 1 ? 'record' : 'records')}
+            </p>
           </div>
           {loading ? (
-            <div className="ws-empty">Loading equipment...</div>
-          ) : equipment.length === 0 ? (
-            <div className="ws-empty">No equipment registered yet. Add your first asset above!</div>
-          ) : visibleEquipment.length === 0 ? (
-            <div className="ws-empty">No equipment matches your search.</div>
+            <div className="ws-empty min-h-32" aria-hidden="true">Fetching results…</div>
+          ) : currentResult.error ? (
+            <div className="ws-empty">
+              <p>Unable to load equipment. Check your connection and try again.</p>
+              <button type="button" className="ws-button ws-button-secondary mt-3" onClick={refreshEquipment}>Retry</button>
+            </div>
+          ) : count === 0 ? (
+            <div className="ws-empty">{activeFilters
+              ? 'No matching equipment found. Try a different term or clear the filters.'
+              : 'No equipment is registered yet.'}</div>
           ) : (
             <div className="table-scroll" role="region" aria-label="Equipment register" tabIndex={0}>
               <table className="w-full text-left border-collapse text-sm">
@@ -374,7 +431,7 @@ useEffect(() => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-700">
-                  {visibleEquipment.map((item) => {
+                  {currentResult.records.map((item) => {
                     const isEditing = editingId === item.id
                     const currentStatus = normalizeEquipmentStatus(item.status)
 
@@ -502,6 +559,32 @@ useEffect(() => {
                 </tbody>
               </table>
             </div>
+          )}
+          {!currentResult?.error && Boolean(result?.count) && (
+            <nav aria-label="Equipment pagination"
+              className="surface-pad flex flex-wrap items-center justify-between gap-3 border-t border-slate-200">
+              <p className="text-sm text-slate-600">Page {page} of {totalPages}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" className="ws-button ws-button-secondary"
+                  disabled={loading || page <= 1} onClick={() => setCriteria({ ...criteria, page: page - 1 })}>
+                  Previous
+                </button>
+                {visiblePages.map((number, index) => (
+                  <Fragment key={number}>
+                    {index > 0 && number - visiblePages[index - 1] > 1 && <span aria-hidden="true">…</span>}
+                    <button type="button" aria-label={'Page ' + number} aria-current={number === page ? 'page' : undefined}
+                      className={number === page ? 'ws-button ws-button-primary' : 'ws-button ws-button-secondary'}
+                      disabled={loading || number === page} onClick={() => setCriteria({ ...criteria, page: number })}>
+                      {number}
+                    </button>
+                  </Fragment>
+                ))}
+                <button type="button" className="ws-button ws-button-secondary"
+                  disabled={loading || page >= totalPages} onClick={() => setCriteria({ ...criteria, page: page + 1 })}>
+                  Next
+                </button>
+              </div>
+            </nav>
           )}
         </div>
 

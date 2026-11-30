@@ -242,7 +242,7 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     await page.getByText('Browser fixture transmitter', { exact: true }).waitFor()
     assert.equal(await page.getByRole('row').count(), 2)
     await registrySearch.fill('no-such-equipment-fixture')
-    await page.getByText('No equipment matches your search.', { exact: true }).waitFor()
+    await page.getByText('No matching equipment found. Try a different term or clear the filters.', { exact: true }).waitFor()
     await registrySearch.fill('')
     await page.getByText('Pressure transmitter', { exact: true }).waitFor()
     const screenshotDirectory = process.env.MAINTFLOW_SCREENSHOTS
@@ -267,6 +267,7 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
         }
       }
     }
+    await verifyRegistryPagination({ context, appUrl, db, manager: people.manager.client })
     if (process.env.MAINTFLOW_AXE_SCRIPT) {
       await verifyWorkspaceNavigation({ browser, page, appUrl, login, fixturePassword, screenshotDirectory, workOrderId: created[0].id })
     }
@@ -274,6 +275,139 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
   } finally {
     await browser.close()
   }
+}
+
+async function verifyRegistryPagination({ context, appUrl, db, manager }) {
+  const baseline = await db.from('equipment').select('id', { count: 'exact', head: true })
+  assert.ifError(baseline.error)
+  assert.equal(typeof baseline.count, 'number')
+  const assets = Array.from({ length: 1200 }, (_, index) => {
+    const number = index + 1
+    const suffix = String(number).padStart(4, '0')
+    return {
+      asset_tag: 'ZZ-PAGE-' + suffix,
+      name: number === 1200 ? 'Pump (A), 50%_* "quoted"' : 'Registry instrument ' + suffix,
+      location: number % 2 ? 'Registry Bay A' : 'Registry Bay B',
+      status: number % 4 === 0 ? 'under_maintenance' : 'operational',
+    }
+  })
+  for (let index = 0; index < assets.length; index += 100) {
+    result(await db.from('equipment').insert(assets.slice(index, index + 100)))
+  }
+  const fullCount = baseline.count + assets.length
+  const managerAsset = result(await manager.from('equipment').select('id').eq('asset_tag', 'ZZ-PAGE-1200').single())
+  assert.equal(result(await manager.from('equipment').update({ name: 'Forbidden' }).eq('id', managerAsset.id).select('id')).length, 0)
+  assert.equal(result(await manager.from('equipment').delete().eq('id', managerAsset.id).select('id')).length, 0)
+
+  const page = await context.newPage()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const ranges = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (request.method() === 'GET' && url.pathname === '/rest/v1/equipment') ranges.push(url.searchParams.get('limit'))
+  })
+  await page.goto(appUrl + '/dashboard/equipment')
+  const search = page.getByRole('searchbox', { name: 'Search equipment' })
+  const filters = page.getByRole('search', { name: 'Equipment register filters' })
+  const pagination = page.getByRole('navigation', { name: 'Equipment pagination' })
+  const count = (number) => page.getByText(number + ' matching equipment ' + (number === 1 ? 'record' : 'records'), { exact: true }).waitFor()
+  const tags = () => page.locator('tbody tr td:nth-child(2)').allTextContents()
+  const previous = pagination.getByRole('button', { name: 'Previous', exact: true })
+  const next = pagination.getByRole('button', { name: 'Next', exact: true })
+  await search.fill('  zz-page-  ')
+  await count(1200)
+  assert.equal(await previous.isDisabled(), true)
+  const seen = new Set()
+  for (let current = 1; current <= 48; current++) {
+    await pagination.getByText('Page ' + current + ' of 48', { exact: true }).waitFor()
+    await page.getByRole('cell', { name: assets[(current - 1) * 25].asset_tag, exact: true }).waitFor()
+    const items = await tags()
+    assert.equal(items.length, 25)
+    assert.deepEqual(items, assets.slice((current - 1) * 25, current * 25).map(({ asset_tag }) => asset_tag))
+    for (const tag of items) seen.add(tag)
+    if (current < 48) {
+      await next.click()
+      await count(1200)
+    }
+  }
+  assert.equal(seen.size, 1200)
+  assert.equal(await next.isDisabled(), true)
+  assert.equal(await search.inputValue(), '  zz-page-  ')
+  await previous.click()
+  await count(1200)
+  await pagination.getByText('Page 47 of 48', { exact: true }).waitFor()
+  await pagination.getByRole('button', { name: 'Page 1', exact: true }).click()
+  await count(1200)
+  await pagination.getByText('Page 1 of 48', { exact: true }).waitFor()
+
+  await search.fill('  zz-page-1200  ')
+  await count(1)
+  assert.deepEqual(await tags(), ['ZZ-PAGE-1200'])
+
+  const searchRequests = []
+  const delayPreviousSearch = async (route) => {
+    const filter = new URL(route.request().url()).searchParams.get('or') ?? ''
+    searchRequests.push(filter)
+    if (!filter.includes('zz-page-1199')) return route.continue()
+    const response = await route.fetch()
+    await delay(750)
+    await route.fulfill({ response }).catch(() => {})
+  }
+  await page.route('**/rest/v1/equipment?*', delayPreviousSearch)
+  await search.fill('debounce-fixture-absent')
+  const previousRequest = page.waitForRequest((request) => request.url().includes('zz-page-1199'))
+  await search.fill('zz-page-1199')
+  await previousRequest
+  await search.fill('zz-page-1200')
+  await page.getByRole('cell', { name: 'ZZ-PAGE-1200', exact: true }).waitFor()
+  await delay(800)
+  assert.deepEqual(await tags(), ['ZZ-PAGE-1200'])
+  assert.ok(searchRequests.some((filter) => filter.includes('zz-page-1199')))
+  assert.ok(!searchRequests.some((filter) => filter.includes('debounce-fixture-absent')))
+  await page.unroute('**/rest/v1/equipment?*', delayPreviousSearch)
+
+  await search.fill('pump (a), 50%_* "quoted"')
+  await count(1)
+  assert.deepEqual(await tags(), ['ZZ-PAGE-1200'])
+  await search.fill('registry bay a')
+  await count(600)
+  await search.fill('zz-page')
+  await filters.getByRole('textbox', { name: 'Location' }).fill('  bAy B  ')
+  await filters.getByRole('combobox', { name: 'Equipment status' }).selectOption('under_maintenance')
+  await count(300)
+  await pagination.getByText('Page 1 of 12', { exact: true }).waitFor()
+  await filters.getByRole('button', { name: 'Clear all filters' }).click()
+  await count(fullCount)
+  assert.equal((await tags()).length, 25)
+
+  await search.fill('zz-page-1200')
+  await count(1)
+  await filters.getByRole('button', { name: 'Clear search' }).click()
+  await count(fullCount)
+  await search.fill('zz-page')
+  await count(1200)
+  await page.getByRole('textbox', { name: 'Equipment Name', exact: true }).fill('Registry new item')
+  await page.getByRole('textbox', { name: 'Asset Tag', exact: true }).fill('ZZ-PAGE-1201')
+  await page.getByRole('textbox', { name: 'Location', exact: true }).first().fill('Registry Bay A')
+  await page.getByRole('button', { name: 'Register Equipment' }).click()
+  await count(1201)
+  await pagination.getByRole('button', { name: 'Page 49', exact: true }).click()
+  await count(1201)
+  await page.getByRole('cell', { name: 'ZZ-PAGE-1201', exact: true }).waitFor()
+  assert.deepEqual(await tags(), ['ZZ-PAGE-1201'])
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.getByRole('table').getByRole('textbox', { name: 'Equipment name' }).fill('Registry updated item')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Registry updated item', { exact: true }).waitFor()
+  result(await db.from('equipment').delete().eq('asset_tag', 'ZZ-PAGE-1201'))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await count(1200)
+  await pagination.getByText('Page 48 of 48', { exact: true }).waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+  assert.ok(ranges.length >= 48 && ranges.every((range) => range === '25'), 'Every registry request must fetch at most 25 rows')
+  await page.close()
+  console.log('Passed 1200-row registry search, filters, stable 25-row pages, counts, create/edit/delete refresh, and management RLS.')
 }
 
 async function verifyWorkspaceNavigation({ browser, page, appUrl, login, fixturePassword, screenshotDirectory, workOrderId }) {
