@@ -37,6 +37,7 @@ interface MaintenanceHistoryItem {
 
 export default function EquipmentPage() {
   const [equipment, setEquipment] = useState<EquipmentItem[]>([])
+  const [equipmentSearch, setEquipmentSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [name, setName] = useState('')
   const [serialNumber, setSerialNumber] = useState('')
@@ -278,6 +279,11 @@ useEffect(() => {
   const canEdit = userRole === null
   ? false
   : Permissions.canEditEquipment(userRole)
+  const searchTerm = equipmentSearch.trim().toLowerCase()
+  const visibleEquipment = searchTerm
+    ? equipment.filter((item) => [item.name, item.asset_tag, item.location]
+      .some((value) => value?.toLowerCase().includes(searchTerm)))
+    : equipment
 
   return (
     <div>
@@ -337,13 +343,24 @@ useEffect(() => {
 
         {/* Equipment List Table */}
         <div className="surface overflow-hidden">
-          <div className="px-6 py-4 border-b border-slate-200">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-6 py-4">
             <h2 className="font-semibold text-slate-800">Registered Assets ({equipment.length})</h2>
+            {equipment.length > 0 && (
+              <div className="w-full sm:w-72">
+                <label htmlFor="equipment-search" className="mb-1 block text-xs font-medium text-slate-600">Search equipment</label>
+                <input id="equipment-search" type="search" placeholder="Name, asset tag, or location"
+                  value={equipmentSearch} onChange={(event) => setEquipmentSearch(event.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </div>
+            )}
+            {searchTerm && <p role="status" className="w-full text-sm text-slate-600">{visibleEquipment.length} matching assets</p>}
           </div>
           {loading ? (
             <div className="ws-empty">Loading equipment...</div>
           ) : equipment.length === 0 ? (
             <div className="ws-empty">No equipment registered yet. Add your first asset above!</div>
+          ) : visibleEquipment.length === 0 ? (
+            <div className="ws-empty">No equipment matches your search.</div>
           ) : (
             <div className="table-scroll" role="region" aria-label="Equipment register" tabIndex={0}>
               <table className="w-full text-left border-collapse text-sm">
@@ -357,7 +374,7 @@ useEffect(() => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200 text-slate-700">
-                  {equipment.map((item) => {
+                  {visibleEquipment.map((item) => {
                     const isEditing = editingId === item.id
                     const currentStatus = normalizeEquipmentStatus(item.status)
 

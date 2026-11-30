@@ -236,6 +236,15 @@ async function verifyDispatchBrowser({ smoke, appUrl, login, fixturePassword, pe
     assert.equal(await page.getByRole('heading', { name: 'Shift self dispatch' }).count(), 0)
     await delay(50)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+    await page.goto(appUrl + '/dashboard/equipment')
+    const registrySearch = page.getByRole('searchbox', { name: 'Search equipment' })
+    await registrySearch.fill('  browser-pt-fixture  ')
+    await page.getByText('Browser fixture transmitter', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('row').count(), 2)
+    await registrySearch.fill('no-such-equipment-fixture')
+    await page.getByText('No equipment matches your search.', { exact: true }).waitFor()
+    await registrySearch.fill('')
+    await page.getByText('Pressure transmitter', { exact: true }).waitFor()
     const screenshotDirectory = process.env.MAINTFLOW_SCREENSHOTS
     if (screenshotDirectory) {
       await mkdir(screenshotDirectory, { recursive: true })
