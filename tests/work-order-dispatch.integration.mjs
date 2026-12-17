@@ -322,7 +322,7 @@ async function verifyRegistryPagination({ context, appUrl, db, manager }) {
     const suffix = String(number).padStart(4, '0')
     return {
       asset_tag: 'ZZ-PAGE-' + suffix,
-      name: number === 1200 ? 'Pump (A), 50%_* "quoted"' : 'Registry instrument ' + suffix,
+      name: number === 1199 ? null : number === 1200 ? 'Pump (A), 50%_* "quoted"' : 'Registry instrument ' + suffix,
       location: number % 2 ? 'Registry Bay A' : 'Registry Bay B',
       status: number % 4 === 0 ? 'under_maintenance' : 'operational',
     }
@@ -456,7 +456,42 @@ async function verifyRegistryPagination({ context, appUrl, db, manager }) {
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   assert.ok(ranges.length >= 48 && ranges.every((range) => range === '25'), 'Every registry request must fetch at most 25 rows')
+  const pickerLimits = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (request.method() === 'GET' && url.pathname === '/rest/v1/equipment') pickerLimits.push(url.searchParams.get('limit'))
+  })
+  const lateAsset = result(await db.from('equipment').select('id').eq('asset_tag', 'ZZ-PAGE-1199').single())
+  result(await db.from('equipment').insert({ asset_tag: '00-ZZ-PAGE-1199', name: 'Partial match sorts earlier' }))
+  await page.goto(appUrl + '/dashboard/work-orders')
+  const picker = page.getByRole('combobox', { name: 'Target Equipment (Required)' })
+  const equipmentSearch = page.getByRole('searchbox', { name: 'Search target equipment' })
+  const option = (label) => picker.locator('option').filter({ hasText: label })
+  await equipmentSearch.fill('zz-page-0001')
+  await option('ZZ-PAGE-0001 — Registry instrument 0001').waitFor({ state: 'attached' })
+  await equipmentSearch.fill('instrument 0600')
+  await option('ZZ-PAGE-0600 — Registry instrument 0600').waitFor({ state: 'attached' })
+  await equipmentSearch.fill('registry bay b')
+  await option('ZZ-PAGE-0002 — Registry instrument 0002').waitFor({ state: 'attached' })
+  await page.getByRole('navigation', { name: 'Target equipment results' }).getByRole('button', { name: 'Next' }).click()
+  await option('ZZ-PAGE-0050 — Registry instrument 0050').waitFor({ state: 'attached' })
+  await equipmentSearch.fill('  zz-page-1199  ')
+  await option('00-ZZ-PAGE-1199 — Partial match sorts earlier').waitFor({ state: 'attached' })
+  assert.equal((await picker.locator('option').allTextContents())[1], 'ZZ-PAGE-1199 — Unnamed Equipment')
+  await picker.selectOption('option:' + lateAsset.id)
+  await equipmentSearch.fill('does-not-match-any-equipment')
+  await page.getByText('No equipment matches your search.', { exact: true }).waitFor()
+  assert.equal(await picker.inputValue(), 'option:' + lateAsset.id)
+  await picker.selectOption('__add__')
+  await page.getByLabel('Asset tag', { exact: true }).fill('zz-page-1199')
+  await page.getByRole('button', { name: 'Save Equipment', exact: true }).click()
+  await page.getByRole('button', { name: 'Select existing equipment' }).click()
+  assert.equal(await picker.inputValue(), 'option:' + lateAsset.id)
+  assert.equal(result(await db.from('equipment').select('id').eq('asset_tag', 'ZZ-PAGE-1199')).length, 1)
+  assert.ok(pickerLimits.length >= 8 && pickerLimits.every((limit) => limit !== null && Number(limit) <= 25))
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
   await page.close()
+  console.log('Passed server-side dispatch equipment search, exact-match ranking, loading and paging, NULL names, duplicate recovery, and mobile layout.')
   console.log('Passed 1200-row registry search, filters, stable 25-row pages, counts, create/edit/delete refresh, and management RLS.')
 }
 

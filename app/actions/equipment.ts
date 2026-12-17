@@ -3,6 +3,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { verifyUserRole } from '@/utils/supabase/auth-guard'
+import { equipmentTextPattern, type EquipmentOption } from '@/lib/equipment'
 
 type ActionResult =
   | { success: true }
@@ -24,7 +25,7 @@ const EQUIPMENT_STATUSES = [
 
 export async function createEquipment(
   formData: FormData
-): Promise<{ success: true; equipment: CreatedEquipment } | Extract<ActionResult, { success: false }>> {
+): Promise<{ success: true; equipment: CreatedEquipment } | { success: false; error: string; existingEquipment?: EquipmentOption }> {
   try {
     const { supabase } = await verifyUserRole([...EQUIPMENT_ROLES])
 
@@ -67,11 +68,20 @@ export async function createEquipment(
       .single()
 
     if (error) {
+      if (error.code === '23505') {
+        const { data: existingEquipment } = await supabase.from('equipment')
+          .select('id, name, asset_tag')
+          .filter('asset_tag', 'imatch', '^' + equipmentTextPattern(assetTag) + '$')
+          .maybeSingle()
+        return {
+          success: false,
+          error: 'This asset tag already exists. Select the existing equipment or use a different asset tag.',
+          existingEquipment: existingEquipment ?? undefined,
+        }
+      }
       return {
         success: false,
-        error: error.code === '23505'
-          ? 'This equipment already exists. Select the existing asset or use a different asset tag.'
-          : `Failed to add equipment: ${error.message}`,
+        error: `Failed to add equipment: ${error.message}`,
       }
     }
 

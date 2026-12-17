@@ -8,10 +8,11 @@ import { supabase } from '@/lib/supabase'
 import { Permissions, PlantRole } from '@/lib/permissions'
 import { addWorkOrderTaskTitle, createWorkOrder, getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames } from '@/app/actions/workOrders'
 import { createEquipment } from '@/app/actions/equipment'
-import { equipmentLabel, type EquipmentIdentity } from '@/lib/equipment'
+import { equipmentLabel, type EquipmentIdentity, type EquipmentOption } from '@/lib/equipment'
 import { assignedTechnicianLabel, assignmentLabel, TASK_TITLE_MAX_LENGTH, workOrderWriteError } from '@/lib/workOrderDispatch'
 import type { AssignmentPerson, WorkOrderTechnician } from '@/lib/workOrderDispatch'
 import DispatchPicker from './DispatchPicker'
+import EquipmentPicker from './EquipmentPicker'
 import TechnicianPicker from './TechnicianPicker'
 type WorkOrderPriority =
   | 'low'
@@ -38,16 +39,8 @@ status: WorkOrderStatus
   assignments: WorkOrderTechnician[]
 }
 
-interface EquipmentOption {
-  id: string
-  name: string | null
-  asset_tag: string | null
-  location: string | null
-}
-
 export default function WorkOrdersPage() {
   const [workOrders, setWorkOrders] = useState<WorkOrder[]>([])
-  const [equipmentList, setEquipmentList] = useState<EquipmentOption[]>([])
   const [teamLeaders, setTeamLeaders] = useState<AssignmentPerson[]>([])
   const [technicians, setTechnicians] = useState<AssignmentPerson[]>([])
   const [titles, setTitles] = useState<string[]>([])
@@ -63,7 +56,7 @@ export default function WorkOrdersPage() {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<WorkOrderPriority>('medium')
-  const [equipmentId, setEquipmentId] = useState('')
+  const [equipment, setEquipment] = useState<EquipmentOption | null>(null)
   const [teamLeaderId, setTeamLeaderId] = useState('')
   const [assignedTo, setAssignedTo] = useState<string[]>([])
   const [assignedNames, setAssignedNames] = useState<AssignmentPerson[]>([])
@@ -75,6 +68,7 @@ export default function WorkOrdersPage() {
   const [adding, setAdding] = useState<'title' | 'equipment' | null>(null)
   const [newTitle, setNewTitle] = useState('')
   const [asset, setAsset] = useState({ name: '', asset_tag: '', location: '' })
+  const [duplicateEquipment, setDuplicateEquipment] = useState<EquipmentOption | null>(null)
   const [savingOption, setSavingOption] = useState(false)
   const optionLock = useRef(false)
 
@@ -131,9 +125,10 @@ const canVerifyClose =
     const pmSchedule = draft?.get('pmSchedule')
     if (pmSchedule && activeRole && Permissions.canCreateWorkOrder(activeRole)) {
       const { data, error } = await supabase.from('pm_schedules')
-        .select('title, description, equipment_id, frequency, next_due_date')
+        .select('title, description, frequency, next_due_date, equipment:equipment_id(id, asset_tag, name)')
         .eq('id', pmSchedule)
         .maybeSingle()
+        .overrideTypes<{ title: string; description: string | null; frequency: string; next_due_date: string; equipment: EquipmentOption | null }, { merge: false }>()
 
       if (error || !data) {
         alert('The preventive maintenance schedule could not be loaded.')
@@ -144,7 +139,7 @@ const canVerifyClose =
         setTitle(draftTitle)
         setDescription(data.description ||
           `Preventive maintenance (${data.frequency}) scheduled for ${data.next_due_date}`)
-        setEquipmentId(data.equipment_id ?? '')
+        setEquipment(data.equipment)
         setPriority(draft?.get('pmPriority') === 'high' ? 'high' : 'medium')
       }
     }
@@ -173,9 +168,6 @@ const canVerifyClose =
         setListError('Unable to load technician names. Refresh and try again.')
       }
     }
-    const { data: eqData } = await supabase.from('equipment').select('id, name, asset_tag, location').order('asset_tag')
-    if (eqData) setEquipmentList(eqData)
-
     if (activeRole && Permissions.canCreateWorkOrder(activeRole)) {
       await Promise.all([refreshAssignments(), refreshTitles()])
     }
@@ -203,7 +195,7 @@ const canVerifyClose =
   const handleCreateWorkOrder = async (e: React.FormEvent) => {
     e.preventDefault()
     if (submitLock.current || adding) return
-    if (!title || !equipmentId || !teamLeaderId || (!isShiftTech && !assignedTo.length)) {
+    if (!title || !equipment || !teamLeaderId || (!isShiftTech && !assignedTo.length)) {
       setFormError('Select a task title, target equipment, team leader, and technician.')
       return
     }
@@ -213,7 +205,7 @@ const canVerifyClose =
     try {
       const data = new FormData()
       for (const [name, value] of Object.entries({
-        title, description, priority, equipment_id: equipmentId, team_leader_id: teamLeaderId,
+        title, description, priority, equipment_id: equipment.id, team_leader_id: teamLeaderId,
         pm_schedule_id: title === pmTitle ? pmScheduleId : '',
       })) data.set(name, value)
       for (const id of assignedTo) data.append('technician_ids', id)
@@ -228,7 +220,7 @@ const canVerifyClose =
       setPmScheduleId('')
       setDescription('')
       setPriority('medium')
-      setEquipmentId('')
+      setEquipment(null)
       setTeamLeaderId('')
       setAssignedTo([])
       await fetchData()
@@ -245,6 +237,7 @@ const canVerifyClose =
     optionLock.current = true
     setSavingOption(true)
     setFormError('')
+    setDuplicateEquipment(null)
     try {
       if (adding === 'title') {
         if (!newTitle.trim()) return setFormError('Enter a task title.')
@@ -258,9 +251,11 @@ const canVerifyClose =
         const data = new FormData()
         for (const [name, value] of Object.entries(asset)) data.set(name, value)
         const result = await createEquipment(data)
-        if (!result.success) return setFormError(result.error)
-        setEquipmentList((existing) => [...existing.filter((item) => item.id !== result.equipment.id), result.equipment])
-        setEquipmentId(result.equipment.id)
+        if (!result.success) {
+          setDuplicateEquipment(result.existingEquipment ?? null)
+          return setFormError(result.error)
+        }
+        setEquipment(result.equipment)
         setAsset({ name: '', asset_tag: '', location: '' })
       }
       setAdding(null)
@@ -331,10 +326,8 @@ const canVerifyClose =
               </div>
 
               <div>
-                <DispatchPicker label="Target Equipment" options={equipmentList.map((item) => ({
-                  value: item.id, label: [equipmentLabel(item), item.location].filter(Boolean).join(' · '),
-                }))} value={equipmentId} onSelect={setEquipmentId}
-                  addLabel="+ Add New Equipment" onAdd={Permissions.canEditEquipment(userRole) ? () => setAdding('equipment') : undefined} />
+                <EquipmentPicker value={equipment} onSelect={setEquipment}
+                  onAdd={Permissions.canEditEquipment(userRole) ? () => setAdding('equipment') : undefined} />
               </div>
 
               <div>
@@ -381,7 +374,10 @@ const canVerifyClose =
                     <div className="grid gap-3 md:grid-cols-3">
                       {([['name', 'Equipment name (optional)'], ['asset_tag', 'Asset tag'], ['location', 'Location (optional)']] as const).map(([key, label]) => (
                         <label key={key} className="block text-xs text-slate-700">{label}
-                          <input value={asset[key]} onChange={(e) => setAsset({ ...asset, [key]: e.target.value })}
+                          <input value={asset[key]} onChange={(e) => {
+                            setAsset({ ...asset, [key]: e.target.value })
+                            if (key === 'asset_tag') setDuplicateEquipment(null)
+                          }}
                             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
                         </label>
                       ))}
@@ -391,7 +387,16 @@ const canVerifyClose =
                     <button type="button" onClick={() => void saveOption()} className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white">
                       {savingOption ? 'Saving…' : adding === 'title' ? 'Save Task Title' : 'Save Equipment'}
                     </button>
-                    <button type="button" onClick={() => { setAdding(null); setFormError('') }} className="px-2 text-sm text-slate-700">Cancel</button>
+                    {adding === 'equipment' && duplicateEquipment && (
+                      <button type="button" className="ws-button ws-button-secondary" onClick={() => {
+                        setEquipment(duplicateEquipment)
+                        setAsset({ name: '', asset_tag: '', location: '' })
+                        setDuplicateEquipment(null)
+                        setAdding(null)
+                        setFormError('')
+                      }}>Select existing equipment</button>
+                    )}
+                    <button type="button" onClick={() => { setAdding(null); setDuplicateEquipment(null); setFormError('') }} className="px-2 text-sm text-slate-700">Cancel</button>
                   </div>
                 </fieldset>
               )}

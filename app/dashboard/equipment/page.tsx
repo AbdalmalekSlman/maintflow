@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation'
 import { Search, X } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { Permissions } from '@/lib/permissions'
-import { equipmentLabel, UNNAMED_EQUIPMENT } from '@/lib/equipment'
+import { equipmentLabel, postgrestLiteralPattern, UNNAMED_EQUIPMENT } from '@/lib/equipment'
 import { useWorkspaceProfile } from '../_components/WorkspaceShell'
 
 type EquipmentStatus = 'operational' | 'under_maintenance' | 'out_of_service'
@@ -19,12 +19,6 @@ type NameStatus = '' | 'named' | 'missing'
 type EquipmentQuery = { search: string; location: string; status: EquipmentStatus | ''; nameStatus: NameStatus; page: number }
 const initialQuery: EquipmentQuery = { search: '', location: '', status: '', nameStatus: '', page: 1 }
 type EquipmentResult = { key: string; records: EquipmentItem[]; count: number; error: boolean }
-
-function postgrestLiteralPattern(value: string) {
-  // Escape regex metacharacters first, then escape the quoted PostgREST value.
-  const pattern = value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
-  return '"' + pattern.replace(/["\\]/g, '\\$&') + '"'
-}
 
 const normalizeEquipmentStatus = (status?: string | null): EquipmentStatus => {
   if (status === 'under_maintenance' || status === 'out_of_service' || status === 'operational') {
