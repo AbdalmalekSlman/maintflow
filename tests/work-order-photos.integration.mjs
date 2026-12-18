@@ -11,8 +11,8 @@ export async function verifyWorkOrderPhotos({ admin, api, login, seedLegacy, new
   const identities = [
     ['89200', 'photo-leader', 'team_leader'],
     ['89201', 'photo-first', 'technician'],
-    ['89202', 'photo-second', 'technician'],
-    ['89203', 'photo-unassigned', 'technician'],
+    ['89202', 'photo-second', process.env.MAINTFLOW_TEST_CONTRACTORS === '1' ? 'contractor_engineer' : 'technician'],
+    ['89203', 'photo-unassigned', process.env.MAINTFLOW_TEST_CONTRACTORS === '1' ? 'contractor_engineer' : 'technician'],
     ['89204', 'photo-other-leader', 'team_leader'],
     ['89205', 'photo-manager', 'manager'],
     ['89206', 'photo-stock', 'stock_keeper'],

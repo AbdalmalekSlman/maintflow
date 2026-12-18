@@ -32,12 +32,4 @@ export function activeWorkspaceModule(pathname: string, role: PlantRole) {
     pathname === href || (href !== '/dashboard' && pathname.startsWith(href + '/')))
 }
 
-export const roleLabel: Record<PlantRole, string> = {
-  admin: 'Administrator',
-  manager: 'Manager',
-  superintendent: 'Superintendent',
-  team_leader: 'Team Leader',
-  technician: 'Technician',
-  shift_technician: 'Shift Technician',
-  stock_keeper: 'Stock Keeper',
-}
+export { roleLabel } from '@/lib/permissions'

@@ -1,11 +1,6 @@
 import 'server-only'
 import { createHmac } from 'node:crypto'
-import type { PlantRole } from '@/lib/permissions'
-
-const roles = new Set<string>([
-  'admin', 'manager', 'superintendent', 'team_leader',
-  'technician', 'shift_technician', 'stock_keeper',
-] satisfies PlantRole[])
+import { isPlantRole } from '@/lib/permissions'
 
 function optionalContact(value: unknown): string | null | undefined {
   if (value == null) return null
@@ -21,7 +16,7 @@ export function parseEmployeeAccount(body: Record<string, unknown> | null) {
     typeof employee_number !== 'string' || !/^[1-9][0-9]{0,19}$/.test(employee_number) ||
     typeof password !== 'string' || password.length < 8 || password.length > 1024 ||
     typeof full_name !== 'string' || !full_name.trim() || full_name.trim().length > 200 ||
-    typeof role !== 'string' || !roles.has(role) ||
+    !isPlantRole(role) ||
     contactPhone === undefined || (contactPhone !== null && !/^\+?[0-9]{7,15}$/.test(contactPhone))
   ) return null
 

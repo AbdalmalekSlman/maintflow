@@ -2,7 +2,7 @@
 import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { Permissions, PlantRole } from '@/lib/permissions'
+import { Permissions, permissionRole, type PlantRole } from '@/lib/permissions'
 import { addInventoryItem } from '@/app/actions/inventory'
 interface InventoryItem {
   id: string
@@ -23,7 +23,7 @@ export default function InventoryPage() {
   
   
   const [userRole, setUserRole] = useState<PlantRole | null>(null)
-  const isReadOnly = userRole === 'manager' || userRole === 'technician' || userRole === 'shift_technician';
+  const isReadOnly = userRole !== null && ['manager', 'technician', 'shift_technician'].includes(permissionRole(userRole))
   const fetchInventory = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser()
      if (!user) {

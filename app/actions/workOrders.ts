@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { verifyUserRole } from '@/utils/supabase/auth-guard'
 import { createAdminClient } from '@/utils/supabase/admin'
-import type { PlantRole } from '@/lib/permissions'
+import { technicianDispatchRoles, type PlantRole } from '@/lib/permissions'
 import { normalizeTaskTitle, TASK_TITLE_MAX_LENGTH, workOrderWriteError } from '@/lib/workOrderDispatch'
 import type { AssignmentPerson } from '@/lib/workOrderDispatch'
 
@@ -36,7 +36,7 @@ export async function getWorkOrderAssignmentOptions(orderId?: string) {
     if (current?.error) return { error: 'Unable to load the current assignment.' }
     const assignmentRoles = role === 'shift_technician'
       ? ['admin', 'team_leader']
-      : ['admin', 'team_leader', 'technician', 'stock_keeper']
+      : ['admin', 'team_leader', ...technicianDispatchRoles]
     const { data, error } = await createAdminClient()
       .from('users')
       .select('id, full_name, employee_number, role, assignments:work_order_technicians(work_order_id)')

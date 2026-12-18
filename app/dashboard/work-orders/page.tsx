@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { WorkOrderBadge } from './WorkOrderBadge'
 import { supabase } from '@/lib/supabase'
-import { Permissions, PlantRole } from '@/lib/permissions'
+import { Permissions, permissionRole, type PlantRole } from '@/lib/permissions'
 import { addWorkOrderTaskTitle, createWorkOrder, getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames } from '@/app/actions/workOrders'
 import { createEquipment } from '@/app/actions/equipment'
 import { equipmentLabel, type EquipmentIdentity, type EquipmentOption } from '@/lib/equipment'
@@ -486,7 +486,7 @@ const canVerifyClose =
                       <select aria-label={`Status for ${wo.title}`}
   value={wo.status}
   disabled={
-    (userRole === 'technician' ||
+    userRole !== null && (permissionRole(userRole) === 'technician' ||
       userRole === 'shift_technician') &&
     (wo.status === 'completed_pending_review' ||
       wo.status === 'verified_closed')

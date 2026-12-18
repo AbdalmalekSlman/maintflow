@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
 import { verifyDispatch } from './work-order-dispatch.integration.mjs'
 import { verifyWorkOrderPhotos } from './work-order-photos.integration.mjs'
+import { verifyContractorEngineer } from './contractor-engineer.integration.mjs'
 
 // These endpoints and credentials are exclusively for the disposable stack.
 const supabaseUrl = 'http://127.0.0.1:55452'
@@ -217,6 +218,9 @@ try {
   } else {
     if (process.argv[3] !== 'photos') await verifyFixtures()
     if (process.argv[3] === 'dispatch') await verifyDispatch({ newClient, anon, seedLegacy, fixturePassword, adminEmail, appUrl, login })
+    if (process.env.MAINTFLOW_TEST_CONTRACTORS === '1') {
+      await verifyContractorEngineer({ admin, api, login, newClient, anon, adminEmail, fixturePassword, appUrl, post, expectedAuthEmail })
+    }
     if (process.env.MAINTFLOW_TEST_PHOTOS === '1') {
       await verifyWorkOrderPhotos({ admin, api, login, seedLegacy, newClient, anon, adminEmail, fixturePassword,
         appUrl, unavailableStoragePaths, service, supabaseUrl })

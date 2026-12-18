@@ -1,6 +1,8 @@
 // types/maintenance.ts
 
-export type UserRole = 'manager' | 'team_leader' | 'technician';
+import type { PlantRole } from '@/lib/permissions'
+
+export type UserRole = PlantRole
 
 export type WorkOrderStatus = 'open' | 'in_progress' | 'completed' | 'closed';
 export type WorkOrderPriority = 'low' | 'medium' | 'high' | 'critical';

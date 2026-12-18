@@ -4,7 +4,7 @@ import { PageHeading } from '../_components/PageHeading'
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
-import { Permissions, PlantRole } from '@/lib/permissions'
+import { Permissions, plantRoles, roleLabel, type PlantRole } from '@/lib/permissions'
 import { useCurrentUser } from '@/lib/useCurrentUser'
 
 interface UserProfile {
@@ -172,19 +172,6 @@ const handleDeleteUser = async (target: UserProfile) => {
 }
 
 
-  const formatRoleLabel = (r: PlantRole) => {
-    switch (r) {
-      case 'admin': return 'Admin'
-      case 'manager': return 'Manager'
-      case 'superintendent': return 'Superintendent'
-      case 'team_leader': return 'Team Leader'
-      case 'technician': return 'Technician'
-      case 'shift_technician': return 'Shift Technician'
-      case 'stock_keeper': return 'Stock Keeper'
-      default: return r
-    }
-  }
-
   if (authLoading || !userRole || !Permissions.canViewUsers(userRole)) {
     return <div className="min-h-72 flex items-center justify-center text-slate-500">Loading…</div>
   }
@@ -255,13 +242,7 @@ const handleDeleteUser = async (target: UserProfile) => {
                 onChange={(e) => setRole(e.target.value as PlantRole)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
-                <option value="admin">Admin</option>
-                <option value="manager">Manager</option>
-                <option value="superintendent">Superintendent</option>
-                <option value="team_leader">Team Leader</option>
-                <option value="technician">Technician</option>
-                <option value="shift_technician">Shift Technician</option>
-                <option value="stock_keeper">Stock Keeper</option>
+                {plantRoles.map((role) => <option key={role} value={role}>{roleLabel[role]}</option>)}
               </select>
             </div>
             <div>
@@ -310,7 +291,7 @@ const handleDeleteUser = async (target: UserProfile) => {
                           u.role === 'shift_technician' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' :
                           'bg-slate-100 text-slate-700 border border-slate-200'
                         }`}>
-                          {formatRoleLabel(u.role || 'technician')}
+                          {roleLabel[u.role || 'technician']}
                         </span>
                       </td>
                       <td className="px-6 py-4 text-right">
@@ -329,13 +310,7 @@ const handleDeleteUser = async (target: UserProfile) => {
       }
       className="px-3 py-1 text-xs font-medium bg-white border border-slate-300 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-600 disabled:opacity-50"
     >
-      <option value="admin">Admin</option>
-      <option value="manager">Manager</option>
-      <option value="superintendent">Superintendent</option>
-      <option value="team_leader">Team Leader</option>
-      <option value="technician">Technician</option>
-      <option value="shift_technician">Shift Technician</option>
-      <option value="stock_keeper">Stock Keeper</option>
+      {plantRoles.map((role) => <option key={role} value={role}>{roleLabel[role]}</option>)}
     </select>
 
     <button

@@ -1,5 +1,5 @@
 import { createClient } from '@/utils/supabase/server'
-import type { PlantRole } from '@/lib/permissions'
+import { isPlantRole, permissionRole, type PlantRole } from '@/lib/permissions'
 
 export async function verifyUserRole(allowed: PlantRole[]) {
   const supabase = await createClient()
@@ -19,7 +19,7 @@ export async function verifyUserRole(allowed: PlantRole[]) {
     .eq('id', user.id)
     .single()
 
-  if (profileError || !profile?.role) {
+  if (profileError || !isPlantRole(profile?.role)) {
     throw new Error('Unable to verify your account.')
   }
 
@@ -29,9 +29,9 @@ export async function verifyUserRole(allowed: PlantRole[]) {
     )
   }
 
-  const role = profile.role as PlantRole
+  const role = profile.role
 
-  if (!allowed.includes(role)) {
+  if (!allowed.includes(permissionRole(role))) {
     throw new Error(
       'Forbidden: your role cannot perform this action.'
     )

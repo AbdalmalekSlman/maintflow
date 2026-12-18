@@ -36,6 +36,19 @@ Run the disposable integration stack with the employee-contact, work-order dispa
 
 The original production workbook reconciled to 838 unique tags, including 815 named and 23 unnamed records. The unnamed dry run found 23 valid new rows and no existing tags, conflicts or validation failures. The private import receipts record the actual insert and post-import checks.
 
+## Contractor Engineer
+
+Administrators can choose **Contractor Engineer** in **User Management → Create User** or an existing user's role selector. The stored role is `contractor_engineer`. Account creation uses the existing employee number, temporary password and first sign-in password change. The existing technician permission rules also cover this role.
+
+| Capability | Technician and Contractor Engineer |
+| --- | --- |
+| Work order dispatch | Eligible in the **Assigned technicians** list. Existing availability rules and multi-technician assignments apply to both. |
+| Execution and photos | View and execute assigned orders. Upload and manage own photos on editable assigned orders. Completed orders keep their locked state. |
+| Equipment, preventive maintenance, inventory | Existing technician read access. Log parts against authorized orders. |
+| Restricted actions | User administration, role changes, dispatching, schedule approvals, and general inventory or equipment modifications remain restricted. |
+
+The [contractor role migration](supabase/migrations/20261218201616_contractor_engineer.sql) extends the role check and existing work order authorization. Run the disposable migration stack through the photo migration and then `migrate-contractor`. Set `MAINTFLOW_TEST_CONTRACTORS=1` and `MAINTFLOW_TEST_PHOTOS=1` for the employee-auth integration suite. Preserve the additive migration during an application rollback. Older releases do not recognize the contractor role everywhere. Hold real contractor provisioning until production acceptance passes. If rollback becomes necessary after provisioning, preserve account roles and assignments and restore a contractor-compatible application promptly.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

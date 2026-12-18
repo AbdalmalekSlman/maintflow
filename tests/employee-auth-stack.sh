@@ -54,6 +54,11 @@ case "${1:-start}" in
     docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "update public.work_order_photo_settings set writes_enabled = true where singleton"
     docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
     exit ;;
+  migrate-contractor)
+    test "$(docker inspect -f '{{index .Config.Labels "maintflow.fixture"}}' "$db")" = employee-auth
+    docker exec -i "$db" psql -Xq -1 -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261218201616_contractor_engineer.sql
+    docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
+    exit ;;
   start) ;;
   *) exit 2 ;;
 esac

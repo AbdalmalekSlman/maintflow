@@ -1,11 +1,26 @@
-export type PlantRole = 
-  | 'admin' 
-  | 'manager' 
-  | 'superintendent' 
-  | 'team_leader' 
-  | 'technician' 
-  | 'shift_technician' 
-  | 'stock_keeper'
+export const roleLabel = {
+  admin: 'Administrator',
+  manager: 'Manager',
+  superintendent: 'Superintendent',
+  team_leader: 'Team Leader',
+  technician: 'Technician',
+  contractor_engineer: 'Contractor Engineer',
+  shift_technician: 'Shift Technician',
+  stock_keeper: 'Stock Keeper',
+} as const
+
+export type PlantRole = keyof typeof roleLabel
+export const plantRoles = Object.keys(roleLabel).filter(isPlantRole)
+
+export function isPlantRole(value: unknown): value is PlantRole {
+  return typeof value === 'string' && Object.hasOwn(roleLabel, value)
+}
+
+export function permissionRole(role: PlantRole): Exclude<PlantRole, 'contractor_engineer'> {
+  return role === 'contractor_engineer' ? 'technician' : role
+}
+
+export const technicianDispatchRoles = ['technician', 'contractor_engineer', 'stock_keeper'] as const
 
 export const Permissions = {
   // User & Role Management (Admin: Full | Manager & Superintendent: View Only)

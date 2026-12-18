@@ -1,6 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
+import { isPlantRole, roleLabel } from '@/lib/permissions'
 import { assignedTechnicianLabel, assignmentLabel, type AssignmentPerson } from '@/lib/workOrderDispatch'
 
 export default function TechnicianPicker({ people, selected, onChange, onFocus, disabled }: {
@@ -46,7 +47,11 @@ export default function TechnicianPicker({ people, selected, onChange, onFocus, 
         setSearch('')
       }} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
         <option value="">{matches.length ? 'Select a technician to add' : 'No matching available technicians'}</option>
-        {matches.map((person) => <option key={person.id} value={person.id}>{assignmentLabel(person)}</option>)}
+        {matches.map((person) => (
+          <option key={person.id} value={person.id}>
+            {assignmentLabel(person)}{isPlantRole(person.role) && ` — ${roleLabel[person.role]}`}
+          </option>
+        ))}
       </select>
     </fieldset>
   )
