@@ -1,5 +1,7 @@
 # Supabase Free backup and recovery
 
+For releases with work order attachments, follow the [photo backup and isolated restore procedure](work-order-photos.md#backup-and-isolated-restoration). A PostgreSQL dump alone does not contain Storage object bytes.
+
 Supabase Free does not include automatic daily backups or point-in-time restore. Projects may pause after seven days of inactivity. Maintain a logical backup outside Supabase so recovery can proceed even if the source project is paused or unavailable. Confirm a backup window and target before enabling this procedure.
 
 ## Production Session Pooler preflight

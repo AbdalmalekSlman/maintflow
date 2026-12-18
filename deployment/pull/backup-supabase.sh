@@ -55,6 +55,7 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 archive="maintflow-$ref-$stamp.tar.gz.age"
 
 files=(roles.sql schema.sql data.sql backup-inventory.txt)
+storage_excludes=()
 if [[ $ref == tkofnsyqywhixuotbiet ]]; then
   script_directory=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
   verify_source() {
@@ -62,9 +63,28 @@ if [[ $ref == tkofnsyqywhixuotbiet ]]; then
       -f "$script_directory/backup-verification.sql"
   }
   verify_source > "$job/source-verification.json"
-  if ! grep -Eq '"postgres_major":[[:space:]]*17[,}]' "$job/source-verification.json" ||
-     ! grep -Eq '"storage_objects":[[:space:]]*0[,}]' "$job/source-verification.json"; then
-    printf 'Production backup requires PostgreSQL 17 and separate handling of Storage objects\n' >&2
+  if ! grep -Eq '"postgres_major":[[:space:]]*17[,}]' "$job/source-verification.json"; then
+    printf 'Production backup requires PostgreSQL 17\n' >&2
+    exit 1
+  fi
+  if [[ ${MAINTFLOW_BACKUP_PHOTOS:-0} == 1 ]]; then
+    # The caller quiesces photo writes and supplies the Storage key on descriptor 8.
+    # Recreate storage.objects through the Storage API, not a direct database import.
+    photo_inventory() {
+      psql -X -w -A -t -q -P pager=off -d "$target_db" -v ON_ERROR_STOP=1 \
+        -f "$script_directory/work-order-photo-inventory.sql"
+    }
+    photo_inventory > "$job/photo-inventory.json"
+    if ! python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("writes_enabled") is not False)' < "$job/photo-inventory.json"; then
+      printf 'Pause work order photo writes before taking a photo-inclusive backup\n' >&2
+      exit 1
+    fi
+    python3 "$script_directory/work-order-photo-backup.py" export "$job/photo-inventory.json" \
+      "$job/photos" --endpoint "https://$ref.supabase.co" <&8
+    files+=(photo-inventory.json photos)
+    storage_excludes=(--exclude storage.objects)
+  elif ! grep -Eq '"storage_objects":[[:space:]]*0[,}]' "$job/source-verification.json"; then
+    printf 'Production backup requires separate handling of Storage objects\n' >&2
     exit 1
   fi
   files+=(source-verification.json)
@@ -74,7 +94,7 @@ fi
 supabase db dump --remote="$target_db" --file "$job/roles.sql" --role-only
 supabase db dump --remote="$target_db" --file "$job/schema.sql"
 supabase db dump --remote="$target_db" --file "$job/data.sql" --data-only --use-copy \
-  --exclude storage.buckets_vectors --exclude storage.vector_indexes
+  --exclude storage.buckets_vectors --exclude storage.vector_indexes "${storage_excludes[@]}"
 if [[ $history == present ]]; then
   supabase db dump --remote="$target_db" --file "$job/history_schema.sql" --schema supabase_migrations
   supabase db dump --remote="$target_db" --file "$job/history_data.sql" --schema supabase_migrations --data-only --use-copy
@@ -86,10 +106,17 @@ if [[ $ref == tkofnsyqywhixuotbiet ]]; then
     printf 'Production row counts, security schema, or migration versions changed during export. No archive uploaded.\n' >&2
     exit 1
   fi
+  if [[ ${MAINTFLOW_BACKUP_PHOTOS:-0} == 1 ]]; then
+    photo_inventory > "$job/photo-inventory-after.json"
+    if ! cmp -s "$job/photo-inventory.json" "$job/photo-inventory-after.json"; then
+      printf 'Photo inventory changed during export. No archive uploaded.\n' >&2
+      exit 1
+    fi
+  fi
 fi
 printf 'project_ref=%s\nsnapshot_utc=%s\nmigration_journal=%s\n' "$ref" "$stamp" "$history" > "$job/backup-inventory.txt"
 for file in "${files[@]}"; do
-  test -s "$job/$file"
+  if [[ $file == photos ]]; then test -d "$job/$file"; else test -s "$job/$file"; fi
 done
 for table in users identities; do
   if ! grep -Eq "^COPY \"?auth\"?\.\"?$table\"? \(" "$job/data.sql"; then

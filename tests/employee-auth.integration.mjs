@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '@supabase/supabase-js'
 import { verifyDispatch } from './work-order-dispatch.integration.mjs'
+import { verifyWorkOrderPhotos } from './work-order-photos.integration.mjs'
 
 // These endpoints and credentials are exclusively for the disposable stack.
 const supabaseUrl = 'http://127.0.0.1:55452'
@@ -25,19 +26,24 @@ const anon = token('anon')
 const service = token('service_role')
 const newClient = (key) => createClient(supabaseUrl, key, { auth: { persistSession: false, autoRefreshToken: false } })
 const admin = newClient(service)
+const unavailableStoragePaths = new Set()
 
 const gateway = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, supabaseUrl)
-    const match = /^\/(auth|rest)\/v1(\/.*)?$/.exec(url.pathname)
+    const match = /^\/(auth|rest|storage)\/v1(\/.*)?$/.exec(url.pathname)
     if (!match) { response.writeHead(404).end(); return }
+    if (match[1] === 'storage' && unavailableStoragePaths.has(url.pathname.split('/').at(-1))) {
+      response.writeHead(503, { 'content-type': 'application/json' }).end('{"message":"Disposable Storage outage"}')
+      return
+    }
     if (request.headers.origin === appUrl) {
       response.setHeader('Access-Control-Allow-Origin', appUrl)
       response.setHeader('Access-Control-Allow-Headers', request.headers['access-control-request-headers'] || '*')
       response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
       if (request.method === 'OPTIONS') { response.writeHead(204).end(); return }
     }
-    const port = match[1] === 'auth' ? 55450 : 55451
+    const port = { auth: 55450, rest: 55451, storage: 55454 }[match[1]]
     const body = []
     for await (const chunk of request) body.push(chunk)
     const headers = { ...request.headers }
@@ -184,7 +190,8 @@ await new Promise((resolve, reject) => {
 try {
   app = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'dev', '--hostname', '127.0.0.1', '--port', '55453'], {
     env: { ...cleanEnv, NEXT_PUBLIC_SUPABASE_URL: supabaseUrl, NEXT_PUBLIC_SUPABASE_ANON_KEY: anon,
-      SUPABASE_SERVICE_ROLE_KEY: service, AUTH_RATE_LIMIT_SECRET: fixtureJwtSecret, AUTH_TRUSTED_ORIGIN: appUrl },
+      SUPABASE_SERVICE_ROLE_KEY: service, AUTH_RATE_LIMIT_SECRET: fixtureJwtSecret, AUTH_TRUSTED_ORIGIN: appUrl,
+      MAINTFLOW_WORK_ORDER_PHOTOS_ENABLED: process.env.MAINTFLOW_TEST_PHOTOS === '1' ? '1' : '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   for (const stream of [app.stdout, app.stderr]) stream.on('data', (chunk) => { appLog += chunk })
@@ -208,8 +215,12 @@ try {
     }
     console.log('Legacy administrator fixture signed in before the migration.')
   } else {
-    await verifyFixtures()
+    if (process.argv[3] !== 'photos') await verifyFixtures()
     if (process.argv[3] === 'dispatch') await verifyDispatch({ newClient, anon, seedLegacy, fixturePassword, adminEmail, appUrl, login })
+    if (process.env.MAINTFLOW_TEST_PHOTOS === '1') {
+      await verifyWorkOrderPhotos({ admin, api, login, seedLegacy, newClient, anon, adminEmail, fixturePassword,
+        appUrl, unavailableStoragePaths, service, supabaseUrl })
+    }
     if (process.env.MAINTFLOW_AXE_SCRIPT) assert.doesNotMatch(appLog, /Next\.js encountered (?:the unstable value|uncached data)/)
   }
 } catch (error) {

@@ -4,12 +4,13 @@ cd "$(dirname "$0")/.."
 db=maintflow-employee-auth-test-db
 auth=maintflow-employee-auth-test-auth
 rest=maintflow-employee-auth-test-rest
+storage=maintflow-employee-auth-test-storage
 label=maintflow.fixture=employee-auth
 export GOTRUE_JWT_SECRET=maintflow-local-fixture-jwt-only-2026
 
 case "${1:-start}" in
   stop)
-    for name in "$rest" "$auth" "$db"; do
+    for name in "$storage" "$rest" "$auth" "$db"; do
       if docker inspect "$name" >/dev/null 2>&1; then
         test "$(docker inspect -f '{{index .Config.Labels "maintflow.fixture"}}' "$name")" = employee-auth
         docker rm -fv "$name" >/dev/null
@@ -36,6 +37,23 @@ case "${1:-start}" in
     docker exec -i "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261130082000_optional_equipment_names.sql
     docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
     exit ;;
+  migrate-photos)
+    test "$(docker inspect -f '{{index .Config.Labels "maintflow.fixture"}}' "$db")" = employee-auth
+    docker run --pull=never -d --name "$storage" --label "$label" --network "container:$db" \
+      -e SERVER_PORT=5000 -e DATABASE_URL='postgresql://supabase_storage_admin@127.0.0.1:5432/postgres?sslmode=disable' \
+      -e POSTGREST_URL=http://127.0.0.1:3000 -e PGRST_JWT_SECRET="$GOTRUE_JWT_SECRET" \
+      -e ANON_KEY=fixture -e SERVICE_KEY=fixture -e STORAGE_BACKEND=file -e FILE_STORAGE_BACKEND_PATH=/tmp/storage \
+      -e TENANT_ID=fixture -e REGION=fixture -e GLOBAL_S3_BUCKET=fixture -e FILE_SIZE_LIMIT=52428800 \
+      supabase/storage-api:v1.96.0 >/dev/null
+    for attempt in {1..45}; do
+      if curl -fsS http://127.0.0.1:55454/status >/dev/null 2>&1; then break; fi
+      sleep 1
+    done
+    curl -fsS http://127.0.0.1:55454/status >/dev/null
+    docker exec -i "$db" psql -Xq -1 -v ON_ERROR_STOP=1 -U postgres < supabase/migrations/20261218090113_work_order_photos.sql
+    docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "update public.work_order_photo_settings set writes_enabled = true where singleton"
+    docker exec "$db" psql -Xq -v ON_ERROR_STOP=1 -U postgres -c "notify pgrst, 'reload schema'"
+    exit ;;
   start) ;;
   *) exit 2 ;;
 esac
@@ -49,7 +67,7 @@ wait_for() {
 }
 
 docker run --pull=never -d --name "$db" --label "$label" \
-  -p 127.0.0.1:55450:9999 -p 127.0.0.1:55451:3000 -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -p 127.0.0.1:55450:9999 -p 127.0.0.1:55451:3000 -p 127.0.0.1:55454:5000 -e POSTGRES_HOST_AUTH_METHOD=trust \
   docker.io/supabase/postgres@sha256:fc40c9f95c92abf57adb08db927007fdd20fbf8a6d48dbff966e6e4d81d01d52 >/dev/null
 wait_for docker exec "$db" pg_isready -h 127.0.0.1 -U postgres
 docker exec -i "$db" psql -h 127.0.0.1 -Xq -v ON_ERROR_STOP=1 -U postgres \

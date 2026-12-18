@@ -12,6 +12,7 @@ import { getWorkOrderAssignmentOptions, getWorkOrderTechnicianNames, updateWorkO
 import { assignedTechnicianLabel, workOrderWriteError } from '@/lib/workOrderDispatch'
 import type { AssignmentPerson, WorkOrderTechnician } from '@/lib/workOrderDispatch'
 import TechnicianPicker from '../TechnicianPicker'
+import WorkOrderPhotos from './WorkOrderPhotos'
 
 interface WorkOrder {
   id: string
@@ -386,6 +387,8 @@ if (notFound) {
   </div>
 )}
         </div>
+
+        <WorkOrderPhotos key={workOrderId} orderId={workOrderId} locked={isEditingLocked} />
 
         {/* Log Spare Parts Section */}
         {!isReadOnly && (
